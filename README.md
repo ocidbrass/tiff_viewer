@@ -12,7 +12,12 @@ HP Anda dan tidak diunggah ke server mana pun.
 - **Pinch-to-zoom**, geser dengan jari, double-tap untuk zoom / kembali pas layar
 - Putar 90° kiri/kanan
 - Info file: dimensi, warna, bit depth, kompresi, DPI, software, tanggal
-- Simpan / bagikan halaman sebagai **PNG**
+- **Konversi** (tombol biru di kanan bawah → *Simpan / Konversi*), untuk halaman ini atau semua halaman:
+  - **TIFF → PDF**: semua halaman jadi satu PDF. Ukuran halaman mengikuti DPI asli (scan 150 DPI jadi A4), dan scan hitam-putih tetap tajam dengan ukuran file kecil.
+  - **TIFF → JPG**: ukuran kecil, cocok untuk foto
+  - **TIFF → PNG**: kualitas penuh
+  - Banyak halaman JPG/PNG bisa dibagikan sekaligus (mis. disimpan ke Galeri) atau disimpan sebagai satu file ZIP. Rotasi yang sedang dipakai ikut diterapkan.
+- **Gambar → TIFF**: ubah JPG/PNG/foto HP menjadi TIFF (kompresi LZW, format TIFF yang paling luas didukung). Pilih beberapa gambar untuk membuat TIFF multi-halaman; transparansi tetap dipertahankan.
 - **Android**: terima file TIFF dari menu *Bagikan* aplikasi lain (setelah dipasang)
 - Mode gelap otomatis; di komputer bisa drag & drop, scroll-zoom, dan pintasan keyboard
 
@@ -24,7 +29,7 @@ HP Anda dan tidak diunggah ke server mana pun.
 | Hitam-putih 1-bit (scan dokumen, fax CCITT G3/G4) | ✅ |
 | Kompresi: tanpa kompresi, LZW, Deflate/ZIP, PackBits, JPEG | ✅ |
 | Grayscale 16-bit (kontras disesuaikan otomatis) | ✅ |
-| Halaman sangat besar (> 16 megapiksel) | ✅ ditampilkan diperkecil agar muat di memori HP |
+| Halaman sangat besar (> 16 megapiksel) | ✅ ditampilkan dan dikonversi dalam ukuran diperkecil agar muat di memori HP |
 | BigTIFF (> 4 GB), JPEG 2000, float 32-bit | ❌ |
 
 ## Cara memasang di HP
@@ -70,7 +75,10 @@ node tests/e2e.cjs              # tes otomatis dengan emulasi Pixel 7 & iPhone 1
 ```
 
 Tes memeriksa warna piksel untuk tiap format, navigasi halaman, swipe, pinch,
-double-tap, rotasi, info file, ekspor PNG, file raksasa, dan file non-TIFF.
+double-tap, rotasi, info file, file raksasa, dan file non-TIFF. Semua hasil
+konversi (PDF, JPG, ZIP berisi PNG, TIFF buatan) dibaca ulang dengan pembaca
+independen (pypdf, Pillow/libtiff, zipfile) lewat `tests/verify_outputs.py`;
+untuk ini perlu `pip install pypdf`.
 Screenshot tersimpan di `tests/out/`.
 
 ## Struktur
@@ -79,13 +87,15 @@ Screenshot tersimpan di `tests/out/`.
 index.html              halaman aplikasi
 css/style.css           tampilan (mobile-first, mode gelap)
 js/app.js               UI, gestur sentuh, halaman, rotasi, ekspor, PWA
-js/decoder-worker.js    decode TIFF di background (Web Worker)
+js/decoder-worker.js    decode TIFF & membuat TIFF baru di background (Web Worker)
+js/convert.js           penulis file PDF, TIFF (LZW) dan ZIP, tanpa library luar
 sw.js                   service worker: offline + penerima menu Bagikan
 manifest.webmanifest    nama, ikon, share target
 vendor/                 UTIF.js + pako + lisensinya, lihat vendor/README.md
 LICENSE                 lisensi MIT aplikasi ini
 THIRD_PARTY_NOTICES.txt lisensi semua komponen pihak ketiga
-icons/                  ikon aplikasi (dibuat oleh tests/make_icons.py)
+icons/                  ikon aplikasi; sumbernya icons/icon.svg, PNG dibuat oleh
+                        `node tests/make_icons.cjs`
 tests/                  pembuat file uji, ikon, dan tes end-to-end
 ```
 
