@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v4';
+const VERSION = 'tiff-viewer-v5';
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',
@@ -14,6 +14,7 @@ const SHELL = [
   'vendor/pako_inflate.min.js',
   'manifest.webmanifest',
   'THIRD_PARTY_NOTICES.txt',
+  'LICENSE',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
@@ -57,13 +58,18 @@ self.addEventListener('fetch', (e) => {
 
   if (e.request.method !== 'GET') return;
 
-  // Cache first for the app shell, refreshed in the background.
+  // Only the app's own address (with or without index.html, any query) is the
+  // app shell; every other file, e.g. the license text, is served as itself.
+  const scope = new URL(self.registration.scope).pathname;
+  const isApp = url.pathname === scope || url.pathname === scope + 'index.html';
+
+  // Cache first, refreshed in the background.
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const req = url.pathname.endsWith('/') || e.request.mode === 'navigate' ? new Request('./', { cache: 'no-cache' }) : e.request;
-    const hit = await cache.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
-    const net = fetch(req).then((res) => {
-      if (res.ok && res.type === 'basic') cache.put(e.request.mode === 'navigate' ? './' : e.request, res.clone());
+    const key = isApp ? './' : e.request;
+    const hit = await cache.match(key, { ignoreSearch: true });
+    const net = fetch(isApp ? new Request('./', { cache: 'no-cache' }) : e.request).then((res) => {
+      if (res.ok && res.type === 'basic') cache.put(key, res.clone());
       return res;
     }).catch(() => null);
     if (hit) { e.waitUntil(net); return hit; }

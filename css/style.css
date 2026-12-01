@@ -423,6 +423,22 @@ button { font: inherit; color: inherit; }
 .fmt-text b { font-size: 15px; }
 .fmt-text small { color: var(--text-2); font-size: 13px; line-height: 1.35; }
 
+/* license sheet */
+.sheet.tall { height: 85dvh; flex-direction: column; overflow: hidden; }
+.sheet.tall[open] { display: flex; } /* only when open: a closed <dialog> must stay display:none */
+.license-body { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 8px; -webkit-overflow-scrolling: touch; }
+.license-body .sheet-note { margin: 0 0 4px; }
+.license-body h3 { font-size: 14px; margin: 18px 0 8px; color: var(--accent); }
+.license-body pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font: 13px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* result sheet */
 .done-file { display: flex; align-items: center; gap: 14px; margin: 6px 20px 18px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
 .done-file b { overflow-wrap: anywhere; }

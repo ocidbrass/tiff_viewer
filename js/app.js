@@ -714,6 +714,45 @@
     toast('Link aplikasi disalin: ' + url);
   }
 
+  /* ---------------- licenses ---------------- */
+  let licensesLoaded = false;
+
+  /* License files are hard-wrapped at ~80 columns, which breaks lines raggedly
+   * on a phone. Re-join the lines of each paragraph; keep separators and
+   * numbered lists as they are. */
+  function reflow(text) {
+    return text.replace(/\r\n?/g, '\n').trim().split(/\n\s*\n/).map((para) => {
+      const lines = para.split('\n');
+      const keep = lines.some((l) => /^\s*[=\-]{5,}\s*$/.test(l)) ||
+        lines.filter((l) => /^\s*\d+\.\s/.test(l)).length >= 2;
+      return keep ? para : lines.map((l) => l.trim()).join(' ');
+    }).join('\n\n');
+  }
+  async function showLicenses(e) {
+    if (e) e.preventDefault(); // shown in-app: works offline and stays inside the installed app
+    const dlg = $('license-dialog');
+    if (el.info.open) el.info.close();
+    dlg.showModal();
+    dlg.querySelector('.license-body').scrollTop = 0;
+    if (licensesLoaded) return;
+    const load = async (url, target) => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.status);
+        $(target).textContent = reflow(await res.text());
+        return true;
+      } catch (_) {
+        $(target).textContent = 'Tidak bisa memuat teks lisensi. Sambungkan ke internet lalu coba lagi.';
+        return false;
+      }
+    };
+    const ok = await Promise.all([load('LICENSE', 'license-app'), load('THIRD_PARTY_NOTICES.txt', 'license-third')]);
+    licensesLoaded = ok.every(Boolean);
+  }
+  document.querySelectorAll('[data-licenses]').forEach((a) => a.addEventListener('click', showLicenses));
+  $('btn-license-close').addEventListener('click', () => $('license-dialog').close());
+  $('license-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
   /* ---------------- info sheet ---------------- */
   function showInfo() {
     if (!doc) return;
