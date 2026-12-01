@@ -1,6 +1,8 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
+// The cache name comes from js/version.js. The page registers this worker with
+// updateViaCache: 'none', so a new version.js is noticed on the next app open.
 self.importScripts('js/version.js');
 const VERSION = 'tiff-viewer-' + self.APP_VERSION;
 const SHARED = 'tiff-viewer-shared';

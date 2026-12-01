@@ -62,6 +62,39 @@ logo = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
 ImageDraw.Draw(logo).ellipse([20, 20, 280, 180], fill=(79, 70, 229, 255))
 logo.save(out / "logo_alpha.png")
 
+# ---- Hostile files (tests/security.cjs, e2e): tiny files that once made the
+# decoder loop forever or exhaust memory. All must be refused or opened safely.
+import struct
+sec = out / "malicious"
+sec.mkdir(exist_ok=True)
+
+
+def tiff(entries, next_ifd=0, extra=b""):
+    ifd = struct.pack("<H", len(entries)) + b"".join(struct.pack("<HHII", *e) for e in entries) + struct.pack("<I", next_ifd)
+    return b"II*\x00" + struct.pack("<I", 8) + ifd + extra
+
+
+base = [(256, 4, 1, 16), (257, 4, 1, 16), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1),
+        (273, 4, 1, 8), (277, 3, 1, 1), (278, 4, 1, 16), (279, 4, 1, 256)]
+(sec / "ifd_loop.tif").write_bytes(tiff(base, next_ifd=8))
+(sec / "ifd_ping_pong.tif").write_bytes(b"II*\x00" + struct.pack("<IHI", 8, 0, 14) + struct.pack("<HI", 0, 8))
+(sec / "subifd_self.tif").write_bytes(tiff(base + [(330, 4, 1, 8)]))
+(sec / "tag_count_huge.tif").write_bytes(tiff(base + [(305, 2, 0x3FFFFFFF, 8)]))
+(sec / "huge_rgb_30k.tif").write_bytes(tiff([(256, 4, 1, 30000), (257, 4, 1, 30000), (258, 3, 3, 200), (259, 3, 1, 1),
+                                             (262, 3, 1, 2), (273, 4, 1, 8), (277, 3, 1, 3), (278, 4, 1, 30000),
+                                             (279, 4, 1, 64)], extra=struct.pack("<HHH", 8, 8, 8)))
+(sec / "huge_1bit_100k.tif").write_bytes(tiff([(256, 4, 1, 100000), (257, 4, 1, 100000), (258, 3, 1, 1), (259, 3, 1, 1),
+                                               (262, 3, 1, 0), (273, 4, 1, 8), (277, 3, 1, 1), (278, 4, 1, 100000), (279, 4, 1, 64)]))
+(sec / "zero_dims.tif").write_bytes(tiff([(256, 4, 1, 0), (257, 4, 1, 0), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1),
+                                          (273, 4, 1, 8), (279, 4, 1, 0)]))
+(sec / "lzw_no_eoi.tif").write_bytes(tiff([(256, 4, 1, 2000), (257, 4, 1, 2000), (258, 3, 1, 8), (259, 3, 1, 5),
+                                           (262, 3, 1, 1), (273, 4, 1, 200), (277, 3, 1, 1), (278, 4, 1, 2000),
+                                           (279, 4, 1, 4000)], extra=bytes(4200)))
+(sec / "strip_offset_outside.tif").write_bytes(tiff([(256, 4, 1, 100), (257, 4, 1, 100), (258, 3, 1, 8), (259, 3, 1, 1),
+                                                     (262, 3, 1, 1), (273, 4, 1, 0x7FFFFFFF), (277, 3, 1, 1),
+                                                     (278, 4, 1, 100), (279, 4, 1, 10000)]))
+(sec / "truncated.tif").write_bytes((out / "rgb_lzw.tif").read_bytes()[:600])
+
 (out / "not_a_tiff.tif").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 100)
 for p in sorted(out.iterdir()):
     print(f"{p.name:28s} {p.stat().st_size:>10,d} bytes")

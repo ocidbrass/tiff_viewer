@@ -9,8 +9,9 @@ its own license, reproduced in full below.
   3. pako 1.0.11              MIT License        (c) 2014-2017 Vitaly Puzrin and Andrei Tuputcyn
                               (includes code derived from zlib, Zlib License)
 
-UTIF.js has a small local change in UTIF.decode._decodeNewJPEG (marked
-"[tiff_viewer patch]"), described in vendor/README.md.
+UTIF.js has small local changes in UTIF.decode._decodeNewJPEG and
+UTIF.decode._decodeLZW (marked "[tiff_viewer patch]"), described in
+vendor/README.md.
 
 
 ==============================================================================
