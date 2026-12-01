@@ -115,6 +115,7 @@ memasang aplikasi otomatis mengambil file baru.
 
 | Versi | Isi |
 |---|---|
+| 1.3.1 | Lebih hemat: memori untuk halaman besar turun ±70% dan lebih cepat dibuka; halaman tidak di-decode dua kali untuk thumbnail; unduhan pertama lebih kecil (ikon dioptimalkan dan tidak ikut di-cache offline) |
 | 1.3.0 | Ikon baru dengan tulisan TIFF besar; nomor versi tampil di aplikasi |
 | 1.2.2 | Pembaruan aplikasi dijamin sampai ke HP (tidak memakai file lama) |
 | 1.2.1 | Link lisensi diperbaiki, lisensi tampil di dalam aplikasi (juga offline) |

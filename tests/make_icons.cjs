@@ -26,6 +26,12 @@ const variants = [
       s.replace('<svg ', '<svg width="' + size + '" height="' + size + '" style="display:block" ') + '</body></html>');
     await page.screenshot({ path: path.join(DIR, name), omitBackground: transparent });
   }
+  // Lossless PNG optimisation (same pixels, roughly half the bytes), when Pillow is available.
+  try {
+    require('child_process').execFileSync('python3', ['-c',
+      'import sys\nfrom PIL import Image\nfor p in sys.argv[1:]:\n    Image.open(p).save(p, "PNG", optimize=True)',
+      ...variants.map((v) => path.join(DIR, v[0]))]);
+  } catch (e) { console.log('PNG optimisation skipped (python3 + Pillow not found)'); }
   // Scalable favicon for browsers that support it.
   fs.writeFileSync(path.join(DIR, 'favicon.svg'), svg.replace(/__RX__/g, 112).replace(/__SAFE__/g, 1));
   await browser.close();

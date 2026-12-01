@@ -3,7 +3,7 @@
  *
  * Messages in:
  *   {id, type:'open',  buffer}                  -> {id, pages:[meta...]}
- *   {id, type:'page',  index, maxPixels}        -> {id, width, height, origWidth, origHeight, rgba}
+ *   {id, type:'page',  index, maxPixels, thumbSize?} -> {id, width, height, origWidth, origHeight, rgba, thumb?}
  *   {id, type:'thumb', index, size}             -> {id, width, height, rgba}
  *   {id, type:'tiffBegin'} / {id, type:'tiffAdd', rgba, width, height, dpi}
  *   {id, type:'tiffEnd'}                        -> {id, blob}   (build a new TIFF)
@@ -93,6 +93,7 @@ function open(buf) {
   buffer = buf;
   allIfds = ifds;
   pages = real;
+  decodeCount = 0;
   return real.map(describe);
 }
 
@@ -136,31 +137,53 @@ function toRGBA(ifd) {
 }
 
 /* Box-filter downscale (averages every source pixel; keeps thin text in
- * 1-bit scans readable instead of dropping it like nearest-neighbour). */
+ * 1-bit scans readable instead of dropping it like nearest-neighbour).
+ * Works one output row at a time: source rows map to output rows in order,
+ * so only one row of running sums is needed (a few KB instead of a sum
+ * buffer the size of the whole output image). */
 function downscale(src, sw, sh, tw, th) {
   if (tw === sw && th === sh) return src;
-  const sum = new Float64Array(tw * th * 4);
-  const cnt = new Uint32Array(tw * th);
+  const out = new Uint8ClampedArray(tw * th * 4);
+  const sum = new Uint32Array(tw * 4); // max per cell: (sw/tw+1)*(sh/th+1)*255, far below 2^32
+  const cnt = new Uint32Array(tw);
   const xmap = new Uint32Array(sw);
   for (let x = 0; x < sw; x++) xmap[x] = Math.min(tw - 1, (x * tw / sw) | 0);
+  const flush = (ty) => {
+    const o = ty * tw * 4;
+    for (let t = 0; t < tw; t++) {
+      const c = cnt[t] || 1, t4 = t << 2;
+      out[o + t4] = sum[t4] / c; out[o + t4 + 1] = sum[t4 + 1] / c;
+      out[o + t4 + 2] = sum[t4 + 2] / c; out[o + t4 + 3] = sum[t4 + 3] / c;
+    }
+    sum.fill(0); cnt.fill(0);
+  };
+  let cur = 0;
   for (let y = 0; y < sh; y++) {
-    const ty = Math.min(th - 1, (y * th / sh) | 0), rowT = ty * tw, rowS = y * sw;
+    const ty = Math.min(th - 1, (y * th / sh) | 0);
+    if (ty !== cur) { flush(cur); cur = ty; }
+    const rowS = y * sw;
     for (let x = 0; x < sw; x++) {
-      const t = rowT + xmap[x], s = (rowS + x) << 2, t4 = t << 2;
+      const t = xmap[x], s = (rowS + x) << 2, t4 = t << 2;
       sum[t4] += src[s]; sum[t4 + 1] += src[s + 1]; sum[t4 + 2] += src[s + 2]; sum[t4 + 3] += src[s + 3];
       cnt[t]++;
     }
   }
-  const out = new Uint8ClampedArray(tw * th * 4);
-  for (let t = 0; t < tw * th; t++) {
-    const c = cnt[t] || 1, t4 = t << 2;
-    out[t4] = sum[t4] / c; out[t4 + 1] = sum[t4 + 1] / c; out[t4 + 2] = sum[t4 + 2] / c; out[t4 + 3] = sum[t4 + 3] / c;
-  }
+  flush(cur);
   return out;
 }
 
+/* Thumbnail-sized copy of an RGBA image. */
+function thumbOf(rgba, w, h, size) {
+  const k = Math.min(1, size / Math.max(w, h));
+  const tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
+  return { width: tw, height: th, rgba: downscale(rgba, w, h, tw, th) };
+}
+
+let decodeCount = 0; // reported back so tests can check no page is decoded twice
+
 function decodePage(index) {
   if (!pages || !pages[index]) throw new Error('Halaman tidak ditemukan.');
+  decodeCount++;
   const ifd = pages[index];
   try {
     UTIF.decodeImage(buffer, ifd, allIfds);
@@ -187,15 +210,17 @@ self.onmessage = (e) => {
       self.postMessage({ id: msg.id, pages: open(msg.buffer) });
     } else if (msg.type === 'page') {
       const p = decodePage(msg.index);
+      // Optional thumbnail from the same decode, so the page is not decoded twice.
+      const thumb = msg.thumbSize ? thumbOf(p.rgba, p.width, p.height, msg.thumbSize) : null;
       const [tw, th] = fit(p.width, p.height, msg.maxPixels);
       const rgba = downscale(p.rgba, p.width, p.height, tw, th);
-      self.postMessage({ id: msg.id, width: tw, height: th, origWidth: p.width, origHeight: p.height, rgba }, [rgba.buffer]);
+      const transfer = [rgba.buffer];
+      if (thumb) transfer.push(thumb.rgba.buffer);
+      self.postMessage({ id: msg.id, width: tw, height: th, origWidth: p.width, origHeight: p.height, rgba, thumb, decodes: decodeCount }, transfer);
     } else if (msg.type === 'thumb') {
       const p = decodePage(msg.index);
-      const k = Math.min(1, msg.size / Math.max(p.width, p.height));
-      const tw = Math.max(1, Math.round(p.width * k)), th = Math.max(1, Math.round(p.height * k));
-      const rgba = downscale(p.rgba, p.width, p.height, tw, th);
-      self.postMessage({ id: msg.id, width: tw, height: th, rgba }, [rgba.buffer]);
+      const t = thumbOf(p.rgba, p.width, p.height, msg.size);
+      self.postMessage({ id: msg.id, width: t.width, height: t.height, rgba: t.rgba, decodes: decodeCount }, [t.rgba.buffer]);
     } else if (msg.type === 'tiffBegin') {
       writer = new TiffConvert.TiffWriter();
       self.postMessage({ id: msg.id });

@@ -132,7 +132,12 @@
     updatePageUi();
     setLoading(true, doc.pages.length > 1 ? 'Memuat halaman ' + (index + 1) + '…' : 'Membuka…');
     try {
-      const r = await call({ type: 'page', index, maxPixels: MAX_PIXELS });
+      // Ask for this page's thumbnail too if it is still missing: one decode serves both.
+      const tb = el.thumbs.children[index];
+      const wantThumb = tb && tb.dataset.state !== 'done';
+      const r = await call({ type: 'page', index, maxPixels: MAX_PIXELS, thumbSize: wantThumb ? THUMB_PX : 0 });
+      if (r.thumb) setThumb(index, r.thumb, doc);
+      decodes = r.decodes;
       if (token !== pageToken) return; // user already moved on
       const c = document.createElement('canvas');
       c.width = r.width; c.height = r.height;
@@ -196,7 +201,7 @@
   }
 
   /* ---------------- thumbnails (lazy, background) ---------------- */
-  let thumbQueue = [], thumbBusy = false, thumbDoc = null;
+  let thumbQueue = [], thumbBusy = false, thumbDoc = null, thumbsMade = 0, decodes = 0;
 
   function buildThumbs() {
     el.thumbs.textContent = '';
@@ -228,7 +233,18 @@
         thumbQueue.push(i);
       }
     });
-    pumpThumbs();
+    setTimeout(pumpThumbs, 0); // let a page request issued in the same tick go first
+  }
+
+  function setThumb(i, r, forDoc) {
+    const b = el.thumbs.children[i];
+    if (forDoc !== doc || !b || b.dataset.state === 'done') return;
+    const c = document.createElement('canvas');
+    c.width = r.width; c.height = r.height;
+    c.getContext('2d').putImageData(new ImageData(r.rgba, r.width, r.height), 0, 0);
+    b.prepend(c);
+    b.dataset.state = 'done';
+    thumbsMade++;
   }
 
   async function pumpThumbs() {
@@ -237,16 +253,12 @@
     if (pending.size) { setTimeout(pumpThumbs, 150); return; }
     thumbBusy = true;
     const i = thumbQueue.shift(), forDoc = thumbDoc;
+    const b0 = el.thumbs.children[i];
+    if (b0 && b0.dataset.state === 'done') { thumbBusy = false; pumpThumbs(); return; } // made with its page
     try {
       const r = await call({ type: 'thumb', index: i, size: THUMB_PX });
-      const b = el.thumbs.children[i];
-      if (forDoc === doc && b) {
-        const c = document.createElement('canvas');
-        c.width = r.width; c.height = r.height;
-        c.getContext('2d').putImageData(new ImageData(r.rgba, r.width, r.height), 0, 0);
-        b.prepend(c);
-        b.dataset.state = 'done';
-      }
+      decodes = r.decodes;
+      setThumb(i, r, forDoc);
     } catch (_) { /* leave the numbered placeholder */ }
     thumbBusy = false;
     pumpThumbs();
@@ -912,5 +924,5 @@
   }
 
   // Exposed for automated tests only.
-  window.__tiffViewer = { openFile, get state() { return { doc, image, rotation, loads, view: Object.assign({}, view) }; } };
+  window.__tiffViewer = { openFile, get state() { return { doc, image, rotation, loads, thumbsMade, decodes, view: Object.assign({}, view) }; } };
 })();
