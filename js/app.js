@@ -1,0 +1,604 @@
+/* TIFF Viewer — main UI.
+ * Decoding happens in js/decoder-worker.js; this file handles files, gestures,
+ * pages, rotation, export and the PWA bits (share target, file handler). */
+'use strict';
+
+(() => {
+  // iOS Safari refuses canvases above ~16.7 MP; stay under it everywhere.
+  const MAX_PIXELS = 16000000;
+  const THUMB_PX = Math.round(76 * Math.min(3, window.devicePixelRatio || 1));
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    viewport: $('viewport'), empty: $('empty'), loading: $('loading'), loadingText: $('loading-text'),
+    zoomBadge: $('zoom-badge'), toolbar: $('toolbar'), thumbs: $('thumbs'), fileName: $('file-name'),
+    fileSub: $('file-sub'), pageInd: $('page-ind'), input: $('file-input'), toast: $('toast'),
+    info: $('info-dialog'), infoList: $('info-list'),
+    btnInfo: $('btn-info'), btnPrev: $('btn-prev'), btnNext: $('btn-next'),
+  };
+  let canvas = $('canvas');
+
+  /* ---------------- worker RPC ---------------- */
+  let worker = null, nextId = 1;
+  const pending = new Map();
+
+  function startWorker() {
+    worker = new Worker('js/decoder-worker.js');
+    worker.onmessage = (e) => {
+      const p = pending.get(e.data.id);
+      if (!p) return;
+      pending.delete(e.data.id);
+      if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data);
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      // Usually out of memory on a huge file: fail everything and start fresh.
+      const err = new Error('Memori HP tidak cukup untuk membuka file ini.');
+      pending.forEach((p) => p.reject(err));
+      pending.clear();
+      worker.terminate();
+      startWorker();
+      doc = null;
+    };
+  }
+  function call(msg, transfer) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      worker.postMessage(Object.assign({ id }, msg), transfer || []);
+    });
+  }
+  startWorker();
+
+  /* ---------------- state ---------------- */
+  let doc = null;       // { name, size, pages:[meta], index }
+  let image = null;     // { w, h, origW, origH } of what is on the canvas (after rotation)
+  let rotation = 0;     // 0, 90, 180, 270
+  const view = { s: 1, tx: 0, ty: 0, fit: 1, atFit: true };
+  let pageToken = 0;
+  let loads = 0;        // finished open/page attempts (used by tests)
+
+  /* ---------------- helpers ---------------- */
+  let toastTimer = 0;
+  function toast(msg, isError) {
+    el.toast.textContent = msg;
+    el.toast.classList.toggle('error', !!isError);
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.toast.hidden = true; }, isError ? 5000 : 2500);
+  }
+
+  let loadingTimer = 0;
+  function setLoading(on, text) {
+    clearTimeout(loadingTimer);
+    if (on) {
+      el.loadingText.textContent = text || 'Membuka…';
+      // Avoid a flash for fast operations.
+      loadingTimer = setTimeout(() => { el.loading.hidden = false; }, 120);
+    } else {
+      el.loading.hidden = true;
+    }
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(0) + ' KB';
+    return (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+  }
+
+  function releaseCanvas(c) { c.width = 0; c.height = 0; } // frees memory promptly on iOS
+
+  /* ---------------- open file ---------------- */
+  async function openFile(file) {
+    if (!file) return;
+    pageToken++;
+    setLoading(true, 'Membuka ' + file.name + '…');
+    try {
+      const buf = await file.arrayBuffer();
+      const res = await call({ type: 'open', buffer: buf }, [buf]);
+      doc = { name: file.name || 'gambar.tif', size: file.size, pages: res.pages, index: 0 };
+      rotation = 0;
+      el.fileName.textContent = doc.name;
+      const n = doc.pages.length;
+      el.fileSub.textContent = (n > 1 ? n + ' halaman · ' : '') + formatBytes(doc.size);
+      document.title = doc.name + ' — TIFF Viewer';
+      el.empty.hidden = true;
+      el.toolbar.hidden = false;
+      el.toolbar.classList.toggle('single-page', n === 1);
+      el.btnInfo.disabled = false;
+      el.viewport.classList.add('has-image');
+      buildThumbs();
+      await showPage(0);
+    } catch (err) {
+      setLoading(false);
+      loads++;
+      toast(err.message || 'Gagal membuka file.', true);
+    }
+  }
+
+  async function showPage(index) {
+    if (!doc || index < 0 || index >= doc.pages.length) return;
+    const token = ++pageToken;
+    doc.index = index;
+    updatePageUi();
+    setLoading(true, doc.pages.length > 1 ? 'Memuat halaman ' + (index + 1) + '…' : 'Membuka…');
+    try {
+      const r = await call({ type: 'page', index, maxPixels: MAX_PIXELS });
+      if (token !== pageToken) return; // user already moved on
+      const c = document.createElement('canvas');
+      c.width = r.width; c.height = r.height;
+      c.getContext('2d').putImageData(new ImageData(r.rgba, r.width, r.height), 0, 0);
+      image = { w: r.width, h: r.height, origW: r.origWidth, origH: r.origHeight };
+      swapCanvas(rotation ? rotated(c, rotation) : c);
+      if (rotation % 180) { image = { w: image.h, h: image.w, origW: image.origH, origH: image.origW }; }
+      fitView();
+      setLoading(false);
+      loads++;
+      if (r.width !== r.origWidth) toast('Gambar sangat besar, ditampilkan diperkecil agar muat di memori HP.');
+    } catch (err) {
+      if (token !== pageToken) return;
+      setLoading(false);
+      loads++;
+      toast(err.message, true);
+    }
+  }
+
+  function swapCanvas(next) {
+    next.id = 'canvas';
+    canvas.replaceWith(next);
+    if (canvas !== next) releaseCanvas(canvas);
+    canvas = next;
+    canvas.hidden = false;
+  }
+
+  function rotated(src, deg) {
+    const c = document.createElement('canvas');
+    const swap = deg % 180 !== 0;
+    c.width = swap ? src.height : src.width;
+    c.height = swap ? src.width : src.height;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.drawImage(src, -src.width / 2, -src.height / 2);
+    if (src !== canvas) releaseCanvas(src);
+    return c;
+  }
+
+  function rotate(delta) {
+    if (!image) return;
+    rotation = (rotation + delta + 360) % 360;
+    swapCanvas(rotated(canvas, (delta + 360) % 360));
+    image = { w: image.h, h: image.w, origW: image.origH, origH: image.origW };
+    fitView();
+  }
+
+  function updatePageUi() {
+    const n = doc.pages.length;
+    el.pageInd.textContent = (doc.index + 1) + ' / ' + n;
+    el.btnPrev.disabled = doc.index === 0;
+    el.btnNext.disabled = doc.index === n - 1;
+    el.thumbs.querySelectorAll('.thumb').forEach((t, i) => {
+      const on = i === doc.index;
+      t.classList.toggle('active', on);
+      if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
+    const active = el.thumbs.children[doc.index];
+    if (active && !el.thumbs.hidden) active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+
+  /* ---------------- thumbnails (lazy, background) ---------------- */
+  let thumbQueue = [], thumbBusy = false, thumbDoc = null;
+
+  function buildThumbs() {
+    el.thumbs.textContent = '';
+    thumbQueue = [];
+    thumbDoc = doc;
+    const n = doc.pages.length;
+    if (n < 2) { el.thumbs.hidden = true; return; }
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'thumb';
+      b.setAttribute('aria-label', 'Halaman ' + (i + 1));
+      b.innerHTML = '<span>' + (i + 1) + '</span>';
+      b.addEventListener('click', () => showPage(i));
+      el.thumbs.appendChild(b);
+    }
+    el.thumbs.hidden = false;
+    queueVisibleThumbs();
+  }
+
+  function queueVisibleThumbs() {
+    if (!doc || el.thumbs.hidden) return;
+    const box = el.thumbs.getBoundingClientRect();
+    [...el.thumbs.children].forEach((b, i) => {
+      if (b.dataset.state) return;
+      const r = b.getBoundingClientRect();
+      if (r.right >= box.left - 200 && r.left <= box.right + 200) {
+        b.dataset.state = 'queued';
+        thumbQueue.push(i);
+      }
+    });
+    pumpThumbs();
+  }
+
+  async function pumpThumbs() {
+    if (thumbBusy || !thumbQueue.length) return;
+    // Let the page the user is waiting for go first.
+    if (pending.size) { setTimeout(pumpThumbs, 150); return; }
+    thumbBusy = true;
+    const i = thumbQueue.shift(), forDoc = thumbDoc;
+    try {
+      const r = await call({ type: 'thumb', index: i, size: THUMB_PX });
+      const b = el.thumbs.children[i];
+      if (forDoc === doc && b) {
+        const c = document.createElement('canvas');
+        c.width = r.width; c.height = r.height;
+        c.getContext('2d').putImageData(new ImageData(r.rgba, r.width, r.height), 0, 0);
+        b.prepend(c);
+        b.dataset.state = 'done';
+      }
+    } catch (_) { /* leave the numbered placeholder */ }
+    thumbBusy = false;
+    pumpThumbs();
+  }
+
+  el.thumbs.addEventListener('scroll', () => queueVisibleThumbs(), { passive: true });
+
+  /* ---------------- view transform ---------------- */
+  function vpSize() { return { w: el.viewport.clientWidth, h: el.viewport.clientHeight }; }
+
+  function fitScale() {
+    const v = vpSize();
+    return Math.min(v.w / image.w, v.h / image.h);
+  }
+  function limits() {
+    const f = view.fit;
+    return { min: Math.min(f, 1) * 0.5, max: Math.max(f * 4, 12) };
+  }
+
+  function clamp() {
+    const v = vpSize(), w = image.w * view.s, h = image.h * view.s;
+    view.tx = w <= v.w ? (v.w - w) / 2 : Math.min(0, Math.max(v.w - w, view.tx));
+    view.ty = h <= v.h ? (v.h - h) / 2 : Math.min(0, Math.max(v.h - h, view.ty));
+  }
+
+  function apply() {
+    canvas.style.transform = 'translate(' + view.tx + 'px,' + view.ty + 'px) scale(' + view.s + ')';
+    canvas.classList.toggle('pixelated', view.s >= 2.5);
+  }
+
+  let badgeTimer = 0;
+  function showZoom() {
+    const pct = Math.round(view.s * (image.w / image.origW) * 100);
+    el.zoomBadge.textContent = pct + '%';
+    el.zoomBadge.hidden = false;
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => { el.zoomBadge.hidden = true; }, 900);
+  }
+
+  function fitView() {
+    if (!image) return;
+    view.fit = fitScale();
+    view.s = view.fit;
+    view.atFit = true;
+    clamp();
+    apply();
+  }
+
+  function zoomAt(s, px, py, animate) {
+    const l = limits();
+    s = Math.min(l.max, Math.max(l.min, s));
+    const tx = px - (px - view.tx) * s / view.s;
+    const ty = py - (py - view.ty) * s / view.s;
+    if (animate) return animateTo(s, tx, ty);
+    view.s = s; view.tx = tx; view.ty = ty;
+    view.atFit = Math.abs(s - view.fit) < 1e-3;
+    clamp(); apply(); showZoom();
+  }
+
+  let anim = 0;
+  function animateTo(s, tx, ty) {
+    cancelAnimationFrame(anim);
+    const from = { s: view.s, tx: view.tx, ty: view.ty };
+    // Work out the clamped target first so the animation ends where it rests.
+    view.s = s; view.tx = tx; view.ty = ty; clamp();
+    const to = { s: view.s, tx: view.tx, ty: view.ty };
+    view.atFit = Math.abs(s - view.fit) < 1e-3;
+    Object.assign(view, from);
+    const t0 = performance.now(), dur = 220;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      view.s = from.s + (to.s - from.s) * e;
+      view.tx = from.tx + (to.tx - from.tx) * e;
+      view.ty = from.ty + (to.ty - from.ty) * e;
+      apply();
+      if (k < 1) anim = requestAnimationFrame(step); else showZoom();
+    };
+    anim = requestAnimationFrame(step);
+  }
+
+  new ResizeObserver(() => {
+    if (!image) return;
+    const wasFit = view.atFit;
+    view.fit = fitScale();
+    if (wasFit) fitView(); else { clamp(); apply(); }
+  }).observe(el.viewport);
+
+  /* ---------------- gestures ---------------- */
+  const pointers = new Map();
+  let gesture = null;     // { type:'pan'|'pinch', ... }
+  let lastTap = null;
+
+  function local(e) {
+    const r = el.viewport.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function beginGesture() {
+    const pts = [...pointers.values()];
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      gesture = {
+        type: 'pinch', moved: true,
+        dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        s: view.s, tx: view.tx, ty: view.ty,
+      };
+    } else if (pts.length === 1) {
+      const p = pts[0];
+      gesture = {
+        type: 'pan', start: { x: p.x, y: p.y }, tx: view.tx, ty: view.ty,
+        t: performance.now(), moved: gesture ? gesture.moved : false,
+        multi: gesture ? gesture.multi || gesture.type === 'pinch' : false,
+      };
+    } else {
+      gesture = null;
+    }
+  }
+
+  el.viewport.addEventListener('pointerdown', (e) => {
+    if (!image || e.target.closest('.empty')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelAnimationFrame(anim);
+    try { el.viewport.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or stale pointer */ }
+    pointers.set(e.pointerId, local(e));
+    if (pointers.size === 1) gesture = null;
+    beginGesture();
+    el.viewport.classList.add('dragging');
+  });
+
+  el.viewport.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, local(e));
+    const pts = [...pointers.values()];
+    if (gesture.type === 'pinch' && pts.length >= 2) {
+      const [a, b] = pts;
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const l = limits();
+      const s = Math.min(l.max, Math.max(l.min, gesture.s * dist / gesture.dist));
+      const ix = (gesture.mid.x - gesture.tx) / gesture.s, iy = (gesture.mid.y - gesture.ty) / gesture.s;
+      view.s = s; view.tx = mid.x - ix * s; view.ty = mid.y - iy * s;
+      view.atFit = false;
+      clamp(); apply(); showZoom();
+    } else if (gesture.type === 'pan') {
+      const p = pts[0], dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) gesture.moved = true;
+      view.tx = gesture.tx + dx; view.ty = gesture.ty + dy;
+      clamp(); apply();
+    }
+  });
+
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    const p = local(e);
+    pointers.delete(e.pointerId);
+    const g = gesture;
+    if (pointers.size === 0) {
+      el.viewport.classList.remove('dragging');
+      gesture = null;
+      if (!g) return;
+      if (g.type === 'pinch' || g.multi) {
+        if (view.s < view.fit) animateTo(view.fit, view.tx, view.ty);
+        view.atFit = Math.abs(view.s - view.fit) < 0.02 * view.fit;
+        return;
+      }
+      const dx = p.x - g.start.x, dy = p.y - g.start.y, dt = performance.now() - g.t;
+      // Swipe left/right to change page while the whole page is in view.
+      if (doc && doc.pages.length > 1 && view.s <= view.fit * 1.02 &&
+          Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && dt < 700) {
+        showPage(doc.index + (dx < 0 ? 1 : -1));
+        return;
+      }
+      if (!g.moved && dt < 300) handleTap(p, e.pointerType);
+    } else {
+      beginGesture(); // pinch -> pan with remaining finger
+    }
+  }
+  el.viewport.addEventListener('pointerup', endPointer);
+  el.viewport.addEventListener('pointercancel', endPointer);
+
+  function handleTap(p, type) {
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 40) {
+      lastTap = null;
+      if (view.s > view.fit * 1.05) animateTo(view.fit, 0, 0); // clamp recentres
+      else zoomAt(Math.max(view.fit * 2.5, Math.min(1, view.fit * 6)), p.x, p.y, true);
+    } else {
+      lastTap = { t: now, x: p.x, y: p.y, type };
+    }
+  }
+
+  el.viewport.addEventListener('wheel', (e) => {
+    if (!image) return;
+    e.preventDefault();
+    const p = local(e);
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomAt(view.s * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), p.x, p.y);
+  }, { passive: false });
+
+  // Stop iOS Safari's own page pinch-zoom from fighting ours.
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  /* ---------------- export / share ---------------- */
+  async function exportPng() {
+    if (!image || !doc) return;
+    setLoading(true, 'Menyiapkan PNG…');
+    try {
+      const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Gagal membuat PNG.'))), 'image/png'));
+      const base = doc.name.replace(/\.(tiff?|TIFF?)$/, '');
+      const name = base + (doc.pages.length > 1 ? '-hal' + (doc.index + 1) : '') + '.png';
+      const file = new File([blob], name, { type: 'image/png' });
+      setLoading(false);
+      const touch = matchMedia('(pointer: coarse)').matches;
+      if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); }
+        catch (err) { if (err.name !== 'AbortError') download(file); }
+      } else {
+        download(file);
+      }
+    } catch (err) {
+      setLoading(false);
+      toast(err.message, true);
+    }
+  }
+  function download(file) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('Disimpan sebagai ' + file.name);
+  }
+
+  /* ---------------- info sheet ---------------- */
+  function showInfo() {
+    if (!doc) return;
+    const m = doc.pages[doc.index];
+    const bits = m.bitsPerSample === 1 ? '1 bit (hitam-putih)'
+      : m.bitsPerSample + ' bit' + (m.samples > 1 ? ' × ' + m.samples + ' kanal' : '');
+    const rows = [
+      ['Nama file', doc.name],
+      ['Ukuran file', formatBytes(doc.size)],
+      ['Halaman', (doc.index + 1) + ' dari ' + doc.pages.length],
+      ['Dimensi', m.width + ' × ' + m.height + ' px'],
+      ['Warna', m.photometric],
+      ['Kedalaman', bits],
+      ['Kompresi', m.compression],
+      ['Resolusi', m.dpi ? m.dpi + ' DPI' : null],
+      ['Nama halaman', m.pageName],
+      ['Deskripsi', m.description],
+      ['Kamera/alat', [m.make, m.model].filter(Boolean).join(' ') || null],
+      ['Software', m.software],
+      ['Tanggal', m.dateTime],
+      ['Rotasi tampilan', rotation ? rotation + '°' : null],
+    ];
+    el.infoList.textContent = '';
+    for (const [k, v] of rows) {
+      if (v == null || v === '') continue;
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      el.infoList.append(dt, dd);
+    }
+    if (image && image.w * image.h < image.origW * image.origH) {
+      const note = document.createElement('p');
+      note.className = 'note';
+      const w = rotation % 180 ? image.h : image.w, h = rotation % 180 ? image.w : image.h;
+      note.textContent = 'Halaman ini ditampilkan diperkecil menjadi ' + w + ' × ' + h + ' px agar muat di memori HP. PNG yang disimpan juga berukuran ini.';
+      el.infoList.append(note);
+    }
+    el.info.showModal();
+  }
+  el.info.addEventListener('click', (e) => { if (e.target === el.info) el.info.close(); });
+
+  /* ---------------- wiring ---------------- */
+  const pick = () => { el.input.value = ''; el.input.click(); };
+  $('btn-open').addEventListener('click', pick);
+  $('btn-open-big').addEventListener('click', pick);
+  el.input.addEventListener('change', () => openFile(el.input.files[0]));
+  el.btnPrev.addEventListener('click', () => doc && showPage(doc.index - 1));
+  el.btnNext.addEventListener('click', () => doc && showPage(doc.index + 1));
+  $('btn-pages').addEventListener('click', () => {
+    if (!doc || doc.pages.length < 2) return;
+    el.thumbs.hidden = !el.thumbs.hidden;
+    if (!el.thumbs.hidden) { updatePageUi(); queueVisibleThumbs(); }
+  });
+  $('btn-rotl').addEventListener('click', () => rotate(-90));
+  $('btn-rotr').addEventListener('click', () => rotate(90));
+  $('btn-fit').addEventListener('click', () => {
+    if (!image) return;
+    view.fit = fitScale();
+    animateTo(view.fit, 0, 0);
+  });
+  $('btn-share').addEventListener('click', exportPng);
+  el.btnInfo.addEventListener('click', showInfo);
+  $('btn-info-close').addEventListener('click', () => el.info.close());
+
+  document.addEventListener('keydown', (e) => {
+    if (el.info.open) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); pick(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || !image) return;
+    const v = vpSize();
+    switch (e.key) {
+      case 'ArrowLeft': case 'PageUp': if (doc) showPage(doc.index - 1); break;
+      case 'ArrowRight': case 'PageDown': if (doc) showPage(doc.index + 1); break;
+      case '+': case '=': zoomAt(view.s * 1.25, v.w / 2, v.h / 2); break;
+      case '-': case '_': zoomAt(view.s / 1.25, v.w / 2, v.h / 2); break;
+      case '0': fitView(); break;
+      case 'r': rotate(90); break;
+      case 'R': rotate(-90); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+
+  // Drag & drop (desktop / tablets).
+  ['dragenter', 'dragover'].forEach((t) => el.viewport.addEventListener(t, (e) => {
+    e.preventDefault(); el.viewport.classList.add('drop-over');
+  }));
+  ['dragleave', 'drop'].forEach((t) => el.viewport.addEventListener(t, () => el.viewport.classList.remove('drop-over')));
+  el.viewport.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files[0];
+    if (f) openFile(f);
+  });
+  if (matchMedia('(pointer: coarse)').matches) $('drop-hint').hidden = true;
+
+  /* ---------------- PWA ---------------- */
+  // Desktop Chrome/Edge: "Open with TIFF Viewer" after installing.
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer(async (params) => {
+      if (params.files && params.files.length) openFile(await params.files[0].getFile());
+    });
+  }
+
+  // Android: file arrived through the share sheet (stored by sw.js).
+  async function takeSharedFile() {
+    if (!new URLSearchParams(location.search).has('share-target')) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const cache = await caches.open('tiff-viewer-shared');
+      const res = await cache.match('shared-file');
+      if (!res) { toast('File yang dibagikan tidak ditemukan. Coba bagikan lagi.', true); return; }
+      const name = decodeURIComponent(res.headers.get('X-File-Name') || 'dibagikan.tif');
+      const blob = await res.blob();
+      await cache.delete('shared-file');
+      openFile(new File([blob], name, { type: blob.type }));
+    } catch (err) {
+      toast('Gagal menerima file yang dibagikan.', true);
+    }
+  }
+  takeSharedFile();
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
+    });
+  }
+
+  // Exposed for automated tests only.
+  window.__tiffViewer = { openFile, get state() { return { doc, image, rotation, loads, view: Object.assign({}, view) }; } };
+})();

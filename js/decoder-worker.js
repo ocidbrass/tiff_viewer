@@ -1,0 +1,194 @@
+/* TIFF decoder worker.
+ * Runs UTIF.js off the main thread so the UI stays responsive on phones.
+ *
+ * Messages in:
+ *   {id, type:'open',  buffer}                  -> {id, pages:[meta...]}
+ *   {id, type:'page',  index, maxPixels}        -> {id, width, height, origWidth, origHeight, rgba}
+ *   {id, type:'thumb', index, size}             -> {id, width, height, rgba}
+ * Errors reply {id, error:'message'}.
+ */
+'use strict';
+
+self.importScripts('../vendor/pako_inflate.min.js', '../vendor/UTIF.js');
+
+let buffer = null;
+let allIfds = null;   // every IFD UTIF found (needed by decodeImage for JPEG tables)
+let pages = null;     // IFDs that are real, full-resolution pages
+
+const COMPRESSION = {
+  1: 'Tanpa kompresi', 2: 'CCITT RLE', 3: 'CCITT Group 3 (fax)', 4: 'CCITT Group 4 (fax)',
+  5: 'LZW', 6: 'JPEG (lama)', 7: 'JPEG', 8: 'Deflate (ZIP)', 32773: 'PackBits',
+  32946: 'Deflate (ZIP)', 34712: 'JPEG 2000', 50000: 'Zstandard', 50001: 'WebP',
+};
+const PHOTOMETRIC = {
+  0: 'Hitam-putih (WhiteIsZero)', 1: 'Grayscale', 2: 'RGB', 3: 'Palet warna',
+  4: 'Mask', 5: 'CMYK', 6: 'YCbCr', 8: 'CIE L*a*b*',
+};
+
+function first(ifd, tag) {
+  const v = ifd['t' + tag];
+  return v == null ? undefined : v[0];
+}
+
+function text(ifd, tag) {
+  const v = ifd['t' + tag];
+  if (v == null) return undefined;
+  const s = Array.isArray(v) ? v.join(' ') : String(v);
+  return s.replace(/\0/g, '').trim() || undefined;
+}
+
+function describe(ifd) {
+  const bpsArr = ifd.t258 || [1];
+  const cmp = first(ifd, 259) || 1;
+  const pho = first(ifd, 262);
+  const xres = first(ifd, 282);
+  const yres = first(ifd, 283);
+  const unit = first(ifd, 296) || 2; // 2 = inch, 3 = cm
+  let dpi;
+  if (xres && isFinite(xres) && xres > 0) {
+    const toDpi = (r) => Math.round(unit === 3 ? r * 2.54 : r);
+    dpi = unit === 1 ? undefined : (yres && Math.round(yres) !== Math.round(xres)
+      ? toDpi(xres) + ' × ' + toDpi(yres) : String(toDpi(xres)));
+  }
+  return {
+    width: first(ifd, 256),
+    height: first(ifd, 257),
+    bitsPerSample: bpsArr[0],
+    samples: bpsArr.length,
+    compression: COMPRESSION[cmp] || ('Kode ' + cmp),
+    photometric: pho == null ? '-' : (PHOTOMETRIC[pho] || ('Kode ' + pho)),
+    dpi,
+    software: text(ifd, 305),
+    dateTime: text(ifd, 306),
+    make: text(ifd, 271),
+    model: text(ifd, 272),
+    description: text(ifd, 270),
+    pageName: text(ifd, 285),
+  };
+}
+
+function open(buf) {
+  const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  const isLE = head[0] === 0x49 && head[1] === 0x49 && head[2] === 42 && head[3] === 0;
+  const isBE = head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && head[3] === 42;
+  if (!isLE && !isBE) {
+    const isBig = (head[0] === 0x49 || head[0] === 0x4d) && (head[2] === 43 || head[3] === 43);
+    throw new Error(isBig
+      ? 'Format BigTIFF (file > 4 GB) belum didukung.'
+      : 'Ini bukan file TIFF (tanda tangan file tidak cocok).');
+  }
+  const ifds = UTIF.decode(buf);
+  // Real pages: have a width, and are not marked as reduced-resolution previews.
+  const real = ifds.filter((ifd) => ifd.t256 && !((first(ifd, 254) || 0) & 1));
+  if (!real.length) throw new Error('File TIFF tidak berisi gambar.');
+  buffer = buf;
+  allIfds = ifds;
+  pages = real;
+  return real.map(describe);
+}
+
+/* Convert a decoded IFD to RGBA8. Handles a few cases UTIF.toRGBA8 renders
+ * poorly (16-bit grayscale with a narrow range, gray + alpha). */
+function toRGBA(ifd) {
+  const w = ifd.width, h = ifd.height, area = w * h;
+  const pho = first(ifd, 262);
+  const bpsArr = ifd.t258 || [1];
+  const bps = bpsArr[0], spp = bpsArr.length;
+  const data = ifd.data;
+
+  // 16-bit grayscale (scanners, cameras): stretch actual min..max to 0..255,
+  // otherwise 12-bit data stored in 16 bits shows almost black.
+  if ((pho === 0 || pho === 1) && bps === 16 && spp === 1) {
+    const v = new Uint16Array(data.buffer, data.byteOffset, area); // UTIF leaves samples little-endian
+    let lo = 65535, hi = 0;
+    for (let i = 0; i < area; i++) { const p = v[i]; if (p < lo) lo = p; if (p > hi) hi = p; }
+    const range = Math.max(1, hi - lo), out = new Uint8ClampedArray(area * 4);
+    for (let i = 0; i < area; i++) {
+      let g = ((v[i] - lo) * 255 / range) | 0;
+      if (pho === 0) g = 255 - g;
+      const q = i << 2; out[q] = out[q + 1] = out[q + 2] = g; out[q + 3] = 255;
+    }
+    return out;
+  }
+
+  // 8-bit gray + alpha.
+  if ((pho === 0 || pho === 1) && bps === 8 && spp === 2) {
+    const out = new Uint8ClampedArray(area * 4);
+    for (let i = 0; i < area; i++) {
+      let g = data[i * 2];
+      if (pho === 0) g = 255 - g;
+      const q = i << 2; out[q] = out[q + 1] = out[q + 2] = g; out[q + 3] = data[i * 2 + 1];
+    }
+    return out;
+  }
+
+  const rgba = UTIF.toRGBA8(ifd);
+  return new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+}
+
+/* Box-filter downscale (averages every source pixel; keeps thin text in
+ * 1-bit scans readable instead of dropping it like nearest-neighbour). */
+function downscale(src, sw, sh, tw, th) {
+  if (tw === sw && th === sh) return src;
+  const sum = new Float64Array(tw * th * 4);
+  const cnt = new Uint32Array(tw * th);
+  const xmap = new Uint32Array(sw);
+  for (let x = 0; x < sw; x++) xmap[x] = Math.min(tw - 1, (x * tw / sw) | 0);
+  for (let y = 0; y < sh; y++) {
+    const ty = Math.min(th - 1, (y * th / sh) | 0), rowT = ty * tw, rowS = y * sw;
+    for (let x = 0; x < sw; x++) {
+      const t = rowT + xmap[x], s = (rowS + x) << 2, t4 = t << 2;
+      sum[t4] += src[s]; sum[t4 + 1] += src[s + 1]; sum[t4 + 2] += src[s + 2]; sum[t4 + 3] += src[s + 3];
+      cnt[t]++;
+    }
+  }
+  const out = new Uint8ClampedArray(tw * th * 4);
+  for (let t = 0; t < tw * th; t++) {
+    const c = cnt[t] || 1, t4 = t << 2;
+    out[t4] = sum[t4] / c; out[t4 + 1] = sum[t4 + 1] / c; out[t4 + 2] = sum[t4 + 2] / c; out[t4 + 3] = sum[t4 + 3] / c;
+  }
+  return out;
+}
+
+function decodePage(index) {
+  if (!pages || !pages[index]) throw new Error('Halaman tidak ditemukan.');
+  const ifd = pages[index];
+  try {
+    UTIF.decodeImage(buffer, ifd, allIfds);
+    if (!ifd.data || !ifd.width) throw new Error('decode');
+    return { rgba: toRGBA(ifd), width: ifd.width, height: ifd.height };
+  } catch (e) {
+    const cmp = COMPRESSION[first(ifd, 259)] || ('kode ' + first(ifd, 259));
+    throw new Error('Halaman ' + (index + 1) + ' tidak bisa dibuka (kompresi: ' + cmp + ').');
+  } finally {
+    delete ifd.data; // free the raw pixels; we keep only the RGBA copy we return
+  }
+}
+
+function fit(w, h, maxPixels) {
+  if (w * h <= maxPixels) return [w, h];
+  const k = Math.sqrt(maxPixels / (w * h));
+  return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
+}
+
+self.onmessage = (e) => {
+  const msg = e.data;
+  try {
+    if (msg.type === 'open') {
+      self.postMessage({ id: msg.id, pages: open(msg.buffer) });
+    } else if (msg.type === 'page') {
+      const p = decodePage(msg.index);
+      const [tw, th] = fit(p.width, p.height, msg.maxPixels);
+      const rgba = downscale(p.rgba, p.width, p.height, tw, th);
+      self.postMessage({ id: msg.id, width: tw, height: th, origWidth: p.width, origHeight: p.height, rgba }, [rgba.buffer]);
+    } else if (msg.type === 'thumb') {
+      const p = decodePage(msg.index);
+      const k = Math.min(1, msg.size / Math.max(p.width, p.height));
+      const tw = Math.max(1, Math.round(p.width * k)), th = Math.max(1, Math.round(p.height * k));
+      const rgba = downscale(p.rgba, p.width, p.height, tw, th);
+      self.postMessage({ id: msg.id, width: tw, height: th, rgba }, [rgba.buffer]);
+    }
+  } catch (err) {
+    self.postMessage({ id: msg.id, error: (err && err.message) || String(err) });
+  }
+};
