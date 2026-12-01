@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v5';
+const VERSION = 'tiff-viewer-v6';
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',
@@ -23,7 +23,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache (GitHub Pages allows 10 minutes),
+  // otherwise a new version could be installed with the previous version's files.
+  e.waitUntil(caches.open(VERSION)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -68,7 +72,8 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(VERSION);
     const key = isApp ? './' : e.request;
     const hit = await cache.match(key, { ignoreSearch: true });
-    const net = fetch(isApp ? new Request('./', { cache: 'no-cache' }) : e.request).then((res) => {
+    // Background refresh revalidates with the server (cheap 304 when unchanged).
+    const net = fetch(isApp ? './' : e.request.url, { cache: 'no-cache' }).then((res) => {
       if (res.ok && res.type === 'basic') cache.put(key, res.clone());
       return res;
     }).catch(() => null);

@@ -82,6 +82,12 @@ independen (pypdf, Pillow/libtiff, zipfile) lewat `tests/verify_outputs.py`;
 untuk ini perlu `pip install pypdf`.
 Screenshot tersimpan di `tests/out/`.
 
+`tests/upgrade.cjs` menguji **pembaruan** aplikasi yang sudah terpasang: versi
+lama dipasang dulu, lalu diganti versi baru (dengan aturan cache 10 menit seperti
+GitHub Pages), dan diperiksa bahwa HP benar-benar mendapat file versi baru,
+cache lama terhapus, serta semuanya tetap jalan offline. Cara pakai ada di
+bagian atas file tersebut.
+
 ## Struktur
 
 ```
