@@ -5,15 +5,18 @@
  *   {id, type:'open',  buffer}                  -> {id, pages:[meta...]}
  *   {id, type:'page',  index, maxPixels}        -> {id, width, height, origWidth, origHeight, rgba}
  *   {id, type:'thumb', index, size}             -> {id, width, height, rgba}
+ *   {id, type:'tiffBegin'} / {id, type:'tiffAdd', rgba, width, height, dpi}
+ *   {id, type:'tiffEnd'}                        -> {id, blob}   (build a new TIFF)
  * Errors reply {id, error:'message'}.
  */
 'use strict';
 
-self.importScripts('../vendor/pako_inflate.min.js', '../vendor/UTIF.js');
+self.importScripts('../vendor/pako_inflate.min.js', '../vendor/UTIF.js', 'convert.js');
 
 let buffer = null;
 let allIfds = null;   // every IFD UTIF found (needed by decodeImage for JPEG tables)
 let pages = null;     // IFDs that are real, full-resolution pages
+let writer = null;    // TiffWriter while building a new TIFF
 
 const COMPRESSION = {
   1: 'Tanpa kompresi', 2: 'CCITT RLE', 3: 'CCITT Group 3 (fax)', 4: 'CCITT Group 4 (fax)',
@@ -44,7 +47,11 @@ function describe(ifd) {
   const xres = first(ifd, 282);
   const yres = first(ifd, 283);
   const unit = first(ifd, 296) || 2; // 2 = inch, 3 = cm
-  let dpi;
+  let dpi, xdpi, ydpi;
+  if (xres && isFinite(xres) && xres > 0 && unit !== 1) {
+    xdpi = unit === 3 ? xres * 2.54 : xres;
+    ydpi = yres && isFinite(yres) && yres > 0 ? (unit === 3 ? yres * 2.54 : yres) : xdpi;
+  }
   if (xres && isFinite(xres) && xres > 0) {
     const toDpi = (r) => Math.round(unit === 3 ? r * 2.54 : r);
     dpi = unit === 1 ? undefined : (yres && Math.round(yres) !== Math.round(xres)
@@ -58,6 +65,8 @@ function describe(ifd) {
     compression: COMPRESSION[cmp] || ('Kode ' + cmp),
     photometric: pho == null ? '-' : (PHOTOMETRIC[pho] || ('Kode ' + pho)),
     dpi,
+    xdpi,
+    ydpi,
     software: text(ifd, 305),
     dateTime: text(ifd, 306),
     make: text(ifd, 271),
@@ -187,6 +196,16 @@ self.onmessage = (e) => {
       const tw = Math.max(1, Math.round(p.width * k)), th = Math.max(1, Math.round(p.height * k));
       const rgba = downscale(p.rgba, p.width, p.height, tw, th);
       self.postMessage({ id: msg.id, width: tw, height: th, rgba }, [rgba.buffer]);
+    } else if (msg.type === 'tiffBegin') {
+      writer = new TiffConvert.TiffWriter();
+      self.postMessage({ id: msg.id });
+    } else if (msg.type === 'tiffAdd') {
+      writer.addPage(msg.rgba, msg.width, msg.height, msg.dpi);
+      self.postMessage({ id: msg.id });
+    } else if (msg.type === 'tiffEnd') {
+      const blob = writer.toBlob();
+      writer = null;
+      self.postMessage({ id: msg.id, blob });
     }
   } catch (err) {
     self.postMessage({ id: msg.id, error: (err && err.message) || String(err) });

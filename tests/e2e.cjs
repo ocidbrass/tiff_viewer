@@ -26,6 +26,7 @@ const server = http.createServer((req, res) => {
 });
 
 let failures = 0;
+const outputs = []; // converted files checked by tests/verify_outputs.py
 function check(cond, msg) {
   console.log((cond ? '  ok   ' : '  FAIL ') + msg);
   if (!cond) failures++;
@@ -167,11 +168,59 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     await page.screenshot({ path: path.join(OUT, slug + '-4-info.png') });
     await page.click('#btn-info-close');
 
-    // PNG export (no Web Share in headless -> download).
-    const dl = page.waitForEvent('download', { timeout: 10000 }).catch(() => null);
-    await page.click('#btn-share');
-    const d = await dl;
-    check(d && d.suggestedFilename() === 'scan_g4_3pages-hal1.png', 'export PNG -> ' + (d && d.suggestedFilename()));
+    // ---- Conversions (headless has no Web Share, so results are downloaded) ----
+    const runConvert = async (scopeName, fmt, shot) => {
+      await page.click('#btn-convert');
+      await page.waitForSelector('#convert-dialog[open]');
+      if (scopeName) await page.click('[data-scope="' + scopeName + '"]');
+      if (shot) { await page.waitForTimeout(350); await page.screenshot({ path: path.join(OUT, slug + '-6-convert.png') }); }
+      await page.click('[data-fmt="' + fmt + '"]');
+      await page.waitForSelector('#done-dialog[open]', { timeout: 60000 });
+      if (shot) { await page.waitForTimeout(350); await page.screenshot({ path: path.join(OUT, slug + '-7-done.png') }); }
+      const dl = page.waitForEvent('download', { timeout: 20000 });
+      await page.click('#btn-done-save');
+      const d = await dl;
+      const dest = path.join(OUT, slug + '-' + d.suggestedFilename());
+      await d.saveAs(dest);
+      return { name: d.suggestedFilename(), file: dest };
+    };
+    let res = await runConvert('all', 'pdf', true);
+    check(res.name === 'scan_g4_3pages.pdf', 'all pages -> PDF: ' + res.name);
+    outputs.push(['pdf3', res.file]);
+    res = await runConvert('page', 'jpg');
+    check(res.name === 'scan_g4_3pages-hal1.jpg', 'this page -> JPG: ' + res.name);
+    const jpgFile = res.file.replace(/\.jpg$/, '-page.jpg');
+    fs.renameSync(res.file, jpgFile);
+    outputs.push(['jpg1', jpgFile]);
+    res = await runConvert('all', 'png');
+    check(res.name === 'scan_g4_3pages-png.zip', 'all pages -> PNG zip: ' + res.name);
+    outputs.push(['pngzip', res.file]);
+    await page.click('#btn-rotr');
+    res = await runConvert('page', 'jpg');
+    const rotFile = res.file.replace(/\.jpg$/, '-rotated.jpg');
+    fs.renameSync(res.file, rotFile);
+    outputs.push(['jpgrot', rotFile]);
+    await page.click('#btn-rotl');
+
+    // Images -> TIFF (2 images -> 2-page TIFF), then open it in the viewer.
+    await page.setInputFiles('#image-input', [path.join(FIX, 'photo.jpg'), path.join(FIX, 'logo_alpha.png')]);
+    await page.waitForSelector('#done-dialog[open]', { timeout: 60000 });
+    check((await page.textContent('#done-name')) === 'gabungan-2-halaman.tif', 'images -> TIFF named gabungan-2-halaman.tif');
+    const tdl = page.waitForEvent('download');
+    await page.click('#btn-done-save');
+    const td = await tdl;
+    const tfile = path.join(OUT, slug + '-' + td.suggestedFilename());
+    await td.saveAs(tfile);
+    outputs.push(['tiff2', tfile]);
+    await page.setInputFiles('#image-input', [path.join(FIX, 'photo.jpg'), path.join(FIX, 'logo_alpha.png')]);
+    await page.waitForSelector('#done-dialog[open]', { timeout: 60000 });
+    const before = await page.evaluate(() => window.__tiffViewer.state.loads);
+    await page.click('#btn-done-open');
+    await page.waitForFunction((n) => window.__tiffViewer.state.loads > n, before);
+    st = await page.evaluate(() => window.__tiffViewer.state);
+    check(st.doc.pages.length === 2 && st.image.w === 640 && st.image.h === 480, 'created TIFF opens in viewer (2 pages, 640x480)');
+    const tp = await pixel(page, 0.25, 0.5);
+    check(near(tp, [220, 30, 30], 30), 'created TIFF page 1 colours ' + JSON.stringify(tp));
 
     // Huge page is downscaled under the canvas limit.
     await openFixture(page, 'big_g4.tif');
@@ -194,6 +243,11 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
   const dp = await dctx.newPage();
   await dp.goto(base);
   await dp.screenshot({ path: path.join(OUT, 'pixel-7-dark-empty.png') });
+  await openFixture(dp, 'rgb_lzw.tif');
+  await dp.click('#btn-convert');
+  await dp.waitForTimeout(400);
+  await dp.screenshot({ path: path.join(OUT, 'pixel-7-dark-convert.png') });
+  await dp.keyboard.press('Escape');
   await openFixture(dp, 'scan_g4_3pages.tif');
   await dp.waitForFunction(() => document.querySelectorAll('.thumb canvas').length === 3);
   await dp.screenshot({ path: path.join(OUT, 'pixel-7-dark-scan.png') });
@@ -201,6 +255,17 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
 
   await browser.close();
   server.close();
+
+  // Verify converted files with independent readers (Pillow/libtiff, pypdf, zipfile).
+  fs.writeFileSync(path.join(OUT, 'outputs.json'), JSON.stringify(outputs));
+  try {
+    const out = require('child_process').execFileSync('python3', [path.join(__dirname, 'verify_outputs.py'), path.join(OUT, 'outputs.json')], { encoding: 'utf8' });
+    process.stdout.write(out);
+    failures += (out.match(/^  FAIL/mg) || []).length;
+  } catch (e) {
+    console.log('  FAIL verify_outputs.py crashed\n' + (e.stdout || '') + (e.stderr || ''));
+    failures++;
+  }
   console.log(failures ? '\n' + failures + ' FAILED' : '\nALL PASSED');
   process.exit(failures ? 1 : 0);
 })().catch((e) => { console.error(e); server.close(); process.exit(1); });

@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v2';
+const VERSION = 'tiff-viewer-v3';
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',
@@ -9,6 +9,7 @@ const SHELL = [
   'css/style.css',
   'js/app.js',
   'js/decoder-worker.js',
+  'js/convert.js',
   'vendor/UTIF.js',
   'vendor/pako_inflate.min.js',
   'manifest.webmanifest',
@@ -16,6 +17,8 @@ const SHELL = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'icons/favicon.svg',
+  'icons/favicon-32.png',
 ];
 
 self.addEventListener('install', (e) => {

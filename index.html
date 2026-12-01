@@ -4,38 +4,67 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TIFF Viewer</title>
-  <meta name="description" content="Buka dan lihat file TIFF di HP, termasuk TIFF multi-halaman. Berjalan offline, file tidak diunggah ke mana pun.">
-  <meta name="theme-color" content="#14161a">
+  <meta name="description" content="Buka, lihat, dan konversi file TIFF di HP, termasuk TIFF multi-halaman. Berjalan offline, file tidak diunggah ke mana pun.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="TIFF Viewer">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <!-- Icon set (own artwork). Duotone parts use fill="currentColor" opacity=".18". -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
-    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
-    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
-    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
-    <symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.6 9A8 8 0 1 1 6 17.5"/></symbol>
-    <symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.4 9A8 8 0 1 0 18 17.5"/></symbol>
-    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
-    <symbol id="i-pages" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
-    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
-    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24">
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.1a2 2 0 0 1 1.4.6L11.4 7h7.1A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" fill="currentColor" opacity=".18" stroke="none"/>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.1a2 2 0 0 1 1.4.6L11.4 7h7.1A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/>
+      <path d="M12 10.5v5M9.5 13h5"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9" fill="currentColor" opacity=".18" stroke="none"/>
+      <circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-rotl" viewBox="0 0 24 24">
+      <rect x="9" y="10" width="11" height="11" rx="2.5" fill="currentColor" opacity=".18" stroke="none"/>
+      <rect x="9" y="10" width="11" height="11" rx="2.5"/>
+      <path d="M14 4H9.5A5.5 5.5 0 0 0 4 9.5V11"/><path d="M1.8 8.8 4 11l2.2-2.2"/>
+    </symbol>
+    <symbol id="i-rotr" viewBox="0 0 24 24">
+      <rect x="4" y="10" width="11" height="11" rx="2.5" fill="currentColor" opacity=".18" stroke="none"/>
+      <rect x="4" y="10" width="11" height="11" rx="2.5"/>
+      <path d="M10 4h4.5A5.5 5.5 0 0 1 20 9.5V11"/><path d="M17.8 8.8 20 11l2.2-2.2"/>
+    </symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24">
+      <rect x="8" y="8" width="8" height="8" rx="1.8" fill="currentColor" opacity=".18" stroke="none"/>
+      <path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/>
+      <rect x="8" y="8" width="8" height="8" rx="1.8"/>
+    </symbol>
+    <symbol id="i-convert" viewBox="0 0 24 24">
+      <path d="M13.5 3H7a2.5 2.5 0 0 0-2.5 2.5v13A2.5 2.5 0 0 0 7 21h10a2.5 2.5 0 0 0 2.5-2.5V9z" fill="currentColor" opacity=".18" stroke="none"/>
+      <path d="M13.5 3H7a2.5 2.5 0 0 0-2.5 2.5v13A2.5 2.5 0 0 0 7 21h10a2.5 2.5 0 0 0 2.5-2.5V9z"/>
+      <path d="M13.5 3v4a2 2 0 0 0 2 2h4"/><path d="M8.5 15h7M13 12.5l2.5 2.5-2.5 2.5"/>
+    </symbol>
+    <symbol id="i-image" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="3" fill="currentColor" opacity=".18" stroke="none"/>
+      <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="15.5" cy="9" r="1.6"/><path d="m3.5 17 5-5 4.5 4.5 2.5-2.5 5 5"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   </svg>
 
   <header class="topbar">
-    <button class="icon-btn" id="btn-open" type="button" aria-label="Buka file"><svg><use href="#i-open"/></svg></button>
+    <button class="icon-btn" id="btn-open" type="button" aria-label="Buka file" title="Buka file"><svg><use href="#i-open"/></svg></button>
     <div class="title">
       <span id="file-name">TIFF Viewer</span>
       <span id="file-sub" class="sub"></span>
     </div>
-    <button class="icon-btn" id="btn-info" type="button" aria-label="Info file" disabled><svg><use href="#i-info"/></svg></button>
+    <button class="icon-btn" id="btn-info" type="button" aria-label="Info file" title="Info file" disabled><svg><use href="#i-info"/></svg></button>
   </header>
 
   <main id="viewport" class="viewport" tabindex="0" aria-label="Tampilan gambar">
@@ -43,35 +72,64 @@
 
     <section id="empty" class="empty">
       <div class="empty-card">
-        <svg class="empty-logo" viewBox="0 0 64 64" aria-hidden="true">
-          <rect x="8" y="6" width="40" height="52" rx="5"/><path d="M8 44l12-12 10 10 6-6 12 12"/><circle cx="34" cy="22" r="4"/>
-          <rect x="30" y="34" width="28" height="16" rx="4" class="tag"/><text x="44" y="46" text-anchor="middle">TIFF</text>
+        <svg class="hero" viewBox="0 0 280 200" aria-hidden="true">
+          <defs>
+            <linearGradient id="h-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset=".55" stop-color="#3b82f6"/><stop offset="1" stop-color="#06b6d4"/></linearGradient>
+            <linearGradient id="h-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bae6fd"/><stop offset="1" stop-color="#e0f2fe"/></linearGradient>
+            <linearGradient id="h-hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+            <filter id="h-sh" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#1e1b4b" flood-opacity=".28"/></filter>
+            <clipPath id="h-clip"><rect x="112" y="46" width="72" height="62" rx="8"/></clipPath>
+          </defs>
+          <circle cx="140" cy="100" r="86" fill="url(#h-bg)" opacity=".14"/>
+          <circle cx="140" cy="100" r="62" fill="url(#h-bg)" opacity=".16"/>
+          <rect x="94" y="44" width="92" height="116" rx="12" fill="#fff" opacity=".55" transform="rotate(-10 140 102)" filter="url(#h-sh)"/>
+          <rect x="102" y="34" width="92" height="118" rx="12" fill="#fff" filter="url(#h-sh)"/>
+          <g clip-path="url(#h-clip)">
+            <rect x="112" y="46" width="72" height="62" fill="url(#h-sky)"/>
+            <circle cx="166" cy="62" r="8" fill="#fbbf24"/>
+            <path d="M108 108 136 76 158 98 168 88 190 108Z" fill="url(#h-hill)"/>
+          </g>
+          <rect x="112" y="118" width="52" height="6" rx="3" fill="#cbd5e1"/>
+          <rect x="112" y="130" width="38" height="6" rx="3" fill="#e2e8f0"/>
+          <g class="chip" filter="url(#h-sh)"><rect x="18" y="58" width="58" height="28" rx="10" fill="#ef4444"/><text x="47" y="77" text-anchor="middle">PDF</text></g>
+          <g class="chip" filter="url(#h-sh)"><rect x="204" y="40" width="58" height="28" rx="10" fill="#f59e0b"/><text x="233" y="59" text-anchor="middle">JPG</text></g>
+          <g class="chip" filter="url(#h-sh)"><rect x="210" y="118" width="58" height="28" rx="10" fill="#14b8a6"/><text x="239" y="137" text-anchor="middle">PNG</text></g>
+          <g class="chip" filter="url(#h-sh)"><rect x="140" y="138" width="64" height="30" rx="10" fill="#312e81"/><text x="172" y="158" text-anchor="middle">TIFF</text></g>
+          <path d="M78 74c10-2 16 0 22 6" class="hero-arrow"/><path d="M200 58c-4 0-8 2-10 4" class="hero-arrow"/><path d="M196 128c4 2 9 4 13 4" class="hero-arrow"/>
         </svg>
-        <h1>Lihat file TIFF</h1>
-        <p>Foto, hasil scan, atau dokumen fax, termasuk TIFF multi-halaman. File hanya dibuka di HP ini dan tidak diunggah ke mana pun.</p>
+        <h1>Buka &amp; konversi TIFF</h1>
+        <p>Foto, hasil scan, atau dokumen fax, termasuk TIFF multi-halaman. Simpan sebagai PDF, JPG, atau PNG. Semua diproses di HP ini, tidak diunggah ke mana pun.</p>
         <button id="btn-open-big" class="primary" type="button">
           <svg><use href="#i-open"/></svg> Buka file TIFF
+        </button>
+        <button id="btn-make-tiff" class="secondary" type="button">
+          <svg><use href="#i-image"/></svg> Buat TIFF dari gambar
         </button>
         <p class="hint" id="drop-hint">atau seret file ke sini</p>
         <p class="legal"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
       </div>
     </section>
 
-    <div id="loading" class="loading" hidden><div class="spinner"></div><span id="loading-text">Membuka…</span></div>
+    <div id="loading" class="loading" hidden>
+      <div class="spinner"></div>
+      <span id="loading-text">Membuka…</span>
+      <div class="progress" id="progress" hidden><div id="progress-bar"></div></div>
+      <button type="button" class="ghost" id="btn-cancel" hidden>Batal</button>
+    </div>
     <div id="zoom-badge" class="zoom-badge" hidden></div>
   </main>
 
   <nav id="thumbs" class="thumbs" hidden aria-label="Daftar halaman"></nav>
 
   <footer class="toolbar" id="toolbar" hidden>
-    <button class="icon-btn" id="btn-prev" type="button" aria-label="Halaman sebelumnya"><svg><use href="#i-prev"/></svg></button>
+    <button class="icon-btn" id="btn-prev" type="button" aria-label="Halaman sebelumnya" title="Halaman sebelumnya"><svg><use href="#i-prev"/></svg></button>
     <button class="page-ind" id="btn-pages" type="button" aria-label="Tampilkan daftar halaman"><span id="page-ind">1 / 1</span></button>
-    <button class="icon-btn" id="btn-next" type="button" aria-label="Halaman berikutnya"><svg><use href="#i-next"/></svg></button>
+    <button class="icon-btn" id="btn-next" type="button" aria-label="Halaman berikutnya" title="Halaman berikutnya"><svg><use href="#i-next"/></svg></button>
     <span class="sep"></span>
-    <button class="icon-btn" id="btn-rotl" type="button" aria-label="Putar ke kiri"><svg><use href="#i-rotl"/></svg></button>
-    <button class="icon-btn" id="btn-rotr" type="button" aria-label="Putar ke kanan"><svg><use href="#i-rotr"/></svg></button>
-    <button class="icon-btn" id="btn-fit" type="button" aria-label="Pas layar"><svg><use href="#i-fit"/></svg></button>
-    <button class="icon-btn" id="btn-share" type="button" aria-label="Simpan atau bagikan sebagai PNG"><svg><use href="#i-share"/></svg></button>
+    <button class="icon-btn" id="btn-rotl" type="button" aria-label="Putar ke kiri" title="Putar ke kiri"><svg><use href="#i-rotl"/></svg></button>
+    <button class="icon-btn" id="btn-rotr" type="button" aria-label="Putar ke kanan" title="Putar ke kanan"><svg><use href="#i-rotr"/></svg></button>
+    <button class="icon-btn" id="btn-fit" type="button" aria-label="Pas layar" title="Pas layar"><svg><use href="#i-fit"/></svg></button>
+    <button class="icon-btn accent" id="btn-convert" type="button" aria-label="Simpan atau konversi" title="Simpan / Konversi"><svg><use href="#i-convert"/></svg></button>
   </footer>
 
   <dialog id="info-dialog" class="sheet" aria-labelledby="info-title">
@@ -83,10 +141,61 @@
     <p class="sheet-foot"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
   </dialog>
 
+  <dialog id="convert-dialog" class="sheet" aria-labelledby="convert-title">
+    <div class="sheet-head">
+      <h2 id="convert-title">Simpan / Konversi</h2>
+      <button class="icon-btn" id="btn-convert-close" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="scope" id="scope" role="radiogroup" aria-label="Halaman yang dikonversi">
+      <button type="button" role="radio" data-scope="page" aria-checked="true">Halaman ini</button>
+      <button type="button" role="radio" data-scope="all" aria-checked="false" id="scope-all">Semua halaman</button>
+    </div>
+    <div class="fmt-list">
+      <button type="button" class="fmt" data-fmt="pdf">
+        <span class="fmt-tile pdf">PDF</span>
+        <span class="fmt-text"><b>PDF</b><small id="pdf-desc">Dokumen, mudah dikirim lewat WA/email</small></span>
+      </button>
+      <button type="button" class="fmt" data-fmt="jpg">
+        <span class="fmt-tile jpg">JPG</span>
+        <span class="fmt-text"><b>JPG</b><small>Ukuran kecil, cocok untuk foto</small></span>
+      </button>
+      <button type="button" class="fmt" data-fmt="png">
+        <span class="fmt-tile png">PNG</span>
+        <span class="fmt-text"><b>PNG</b><small>Kualitas penuh, tanpa kompresi yang mengurangi mutu</small></span>
+      </button>
+    </div>
+    <p class="sheet-note" id="convert-note"></p>
+    <div class="sheet-divider"></div>
+    <div class="fmt-list">
+      <button type="button" class="fmt" id="btn-make-tiff-2">
+        <span class="fmt-tile tif">TIFF</span>
+        <span class="fmt-text"><b>Buat TIFF dari gambar</b><small>Ubah JPG/PNG/foto menjadi TIFF. Pilih beberapa gambar untuk TIFF multi-halaman.</small></span>
+      </button>
+    </div>
+  </dialog>
+
+  <dialog id="done-dialog" class="sheet" aria-labelledby="done-title">
+    <div class="sheet-head">
+      <h2 id="done-title">Hasil siap</h2>
+      <button class="icon-btn" id="btn-done-close" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="done-file">
+      <span class="fmt-tile" id="done-tile"></span>
+      <span class="fmt-text"><b id="done-name"></b><small id="done-size"></small></span>
+    </div>
+    <div class="done-actions">
+      <button type="button" class="primary" id="btn-done-share"><svg><use href="#i-convert"/></svg> Bagikan / Simpan ke Galeri</button>
+      <button type="button" class="secondary" id="btn-done-save">Simpan ke perangkat</button>
+      <button type="button" class="secondary" id="btn-done-open" hidden>Buka TIFF ini</button>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <input type="file" id="file-input" accept=".tif,.tiff,image/tiff" hidden>
+  <input type="file" id="image-input" accept="image/*" multiple hidden>
 
+  <script src="js/convert.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

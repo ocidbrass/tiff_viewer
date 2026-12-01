@@ -56,6 +56,12 @@ big = Image.new("1", (8000, 8000), 1)
 ImageDraw.Draw(big).rectangle([0, 0, 3999, 7999], fill=0)
 big.save(out / "big_g4.tif", compression="group4")
 
+# Plain images for the "images -> TIFF" converter.
+photo(640, 480).save(out / "photo.jpg", quality=92)
+logo = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
+ImageDraw.Draw(logo).ellipse([20, 20, 280, 180], fill=(79, 70, 229, 255))
+logo.save(out / "logo_alpha.png")
+
 (out / "not_a_tiff.tif").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 100)
 for p in sorted(out.iterdir()):
     print(f"{p.name:28s} {p.stat().st_size:>10,d} bytes")

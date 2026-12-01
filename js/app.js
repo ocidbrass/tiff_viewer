@@ -15,6 +15,11 @@
     fileSub: $('file-sub'), pageInd: $('page-ind'), input: $('file-input'), toast: $('toast'),
     info: $('info-dialog'), infoList: $('info-list'),
     btnInfo: $('btn-info'), btnPrev: $('btn-prev'), btnNext: $('btn-next'),
+    progress: $('progress'), progressBar: $('progress-bar'), btnCancel: $('btn-cancel'),
+    convert: $('convert-dialog'), scope: $('scope'), convertNote: $('convert-note'),
+    imageInput: $('image-input'), done: $('done-dialog'), doneTile: $('done-tile'),
+    doneName: $('done-name'), doneSize: $('done-size'), btnDoneShare: $('btn-done-share'),
+    btnDoneSave: $('btn-done-save'), btnDoneOpen: $('btn-done-open'),
   };
   let canvas = $('canvas');
 
@@ -77,6 +82,8 @@
       loadingTimer = setTimeout(() => { el.loading.hidden = false; }, 120);
     } else {
       el.loading.hidden = true;
+      el.progress.hidden = true;
+      el.btnCancel.hidden = true;
     }
   }
 
@@ -90,7 +97,7 @@
 
   /* ---------------- open file ---------------- */
   async function openFile(file) {
-    if (!file) return;
+    if (!file || busy) return;
     pageToken++;
     setLoading(true, 'Membuka ' + file.name + '…');
     try {
@@ -441,28 +448,214 @@
   // Stop iOS Safari's own page pinch-zoom from fighting ours.
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  /* ---------------- export / share ---------------- */
-  async function exportPng() {
-    if (!image || !doc) return;
-    setLoading(true, 'Menyiapkan PNG…');
+  /* ---------------- convert / save ---------------- */
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  let busy = false, cancelled = false, scope = 'page';
+
+  const baseOf = (name) => (name || 'gambar').replace(/\.[a-z0-9]{2,5}$/i, '');
+  const pad = (i, n) => String(i).padStart(String(n).length, '0');
+
+  function toBlob(c, type, quality) {
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Gagal membuat file ' + type.split('/')[1].toUpperCase() + '.'))), type, quality));
+  }
+
+  // JPEG has no transparency: put the page on white instead of black.
+  function onWhite(c) {
+    const o = document.createElement('canvas');
+    o.width = c.width; o.height = c.height;
+    const x = o.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0);
+    return o;
+  }
+
+  async function deflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return null; // older iOS: caller falls back to JPEG
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  /* Decoded page as a canvas with the view rotation applied. */
+  async function renderPage(i) {
+    if (i === doc.index && image) return { canvas, origW: image.origW, origH: image.origH, owned: false };
+    const r = await call({ type: 'page', index: i, maxPixels: MAX_PIXELS });
+    let c = document.createElement('canvas');
+    c.width = r.width; c.height = r.height;
+    c.getContext('2d').putImageData(new ImageData(r.rgba, r.width, r.height), 0, 0);
+    let ow = r.origWidth, oh = r.origHeight;
+    if (rotation) { c = rotated(c, rotation); if (rotation % 180) { const t = ow; ow = oh; oh = t; } }
+    return { canvas: c, origW: ow, origH: oh, owned: true };
+  }
+
+  function startBusy(text) {
+    busy = true; cancelled = false;
+    setLoading(true, text);
+    el.btnCancel.hidden = false;
+  }
+  function stopBusy() { busy = false; setLoading(false); }
+  function step(text, done, total) {
+    el.loadingText.textContent = text;
+    el.progress.hidden = false;
+    el.progressBar.style.width = (100 * done / total).toFixed(1) + '%';
+    if (cancelled) throw new Error('cancelled');
+  }
+
+  async function convert(fmt) {
+    if (!doc || !image || busy) return;
+    el.convert.close();
+    const indexes = scope === 'all' ? doc.pages.map((_, i) => i) : [doc.index];
+    const total = indexes.length, base = baseOf(doc.name), multi = doc.pages.length > 1;
+    startBusy('Menyiapkan…');
     try {
-      const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Gagal membuat PNG.'))), 'image/png'));
-      const base = doc.name.replace(/\.(tiff?|TIFF?)$/, '');
-      const name = base + (doc.pages.length > 1 ? '-hal' + (doc.index + 1) : '') + '.png';
-      const file = new File([blob], name, { type: 'image/png' });
-      setLoading(false);
-      const touch = matchMedia('(pointer: coarse)').matches;
-      if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: name }); }
-        catch (err) { if (err.name !== 'AbortError') download(file); }
-      } else {
-        download(file);
+      const pdfPages = [], files = [];
+      for (let k = 0; k < total; k++) {
+        const i = indexes[k];
+        step(total > 1 ? 'Mengonversi halaman ' + (k + 1) + ' dari ' + total + '…' : 'Mengonversi…', k, total);
+        const r = await renderPage(i);
+        const c = r.canvas;
+        try {
+          if (fmt === 'pdf') pdfPages.push(await pdfPage(i, r));
+          else {
+            const type = fmt === 'png' ? 'image/png' : 'image/jpeg';
+            const src = fmt === 'png' ? c : onWhite(c);
+            const blob = await toBlob(src, type, 0.9);
+            if (src !== c) releaseCanvas(src);
+            const name = base + (multi ? '-hal' + pad(i + 1, doc.pages.length) : '') + '.' + fmt;
+            files.push(new File([blob], name, { type }));
+          }
+        } finally {
+          if (r.owned) releaseCanvas(c);
+        }
       }
+      step('Menyelesaikan…', total, total);
+      if (fmt === 'pdf') {
+        const suffix = multi && total === 1 ? '-hal' + (doc.index + 1) : '';
+        const blob = TiffConvert.buildPdf(pdfPages, doc.name);
+        files.push(new File([blob], base + suffix + '.pdf', { type: 'application/pdf' }));
+      }
+      stopBusy();
+      showDone(files, { fmt, zipName: base + '-' + fmt + '.zip' });
     } catch (err) {
-      setLoading(false);
-      toast(err.message, true);
+      stopBusy();
+      if (err.message !== 'cancelled') toast(err.message || 'Konversi gagal.', true);
+      else toast('Konversi dibatalkan.');
     }
   }
+
+  async function pdfPage(i, r) {
+    const m = doc.pages[i], c = r.canvas;
+    let dx = m.xdpi, dy = m.ydpi;
+    if (rotation % 180) { const t = dx; dx = dy; dy = t; }
+    let wPt, hPt;
+    if (dx >= 30 && dy >= 30) { wPt = r.origW / dx * 72; hPt = r.origH / dy * 72; }
+    else { const k = 842 / Math.max(r.origW, r.origH); wPt = r.origW * k; hPt = r.origH * k; } // unknown DPI: A4-sized
+    const cap = 14400 / Math.max(wPt, hPt); // PDF page size limit (200 inch)
+    if (cap < 1) { wPt *= cap; hPt *= cap; }
+    const page = { width: c.width, height: c.height, widthPt: wPt, heightPt: hPt };
+    // Black-and-white scans: keep them sharp and small as 1-bit Flate.
+    if (m.bitsPerSample === 1 && m.samples === 1 && c.width * c.height === r.origW * r.origH) {
+      const rgba = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const packed = await deflate(TiffConvert.packBilevel(rgba, c.width, c.height));
+      if (packed) return Object.assign(page, { image: packed, filter: 'FlateDecode', colorSpace: 'DeviceGray', bpc: 1 });
+    }
+    const w = onWhite(c);
+    const jpg = new Uint8Array(await (await toBlob(w, 'image/jpeg', 0.9)).arrayBuffer());
+    releaseCanvas(w);
+    return Object.assign(page, { image: jpg, filter: 'DCTDecode', colorSpace: 'DeviceRGB', bpc: 8 });
+  }
+
+  /* ---------------- images -> TIFF ---------------- */
+  const isTiffFile = (f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff';
+  const isImageFile = (f) => (f.type && f.type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(f.name);
+
+  async function imagePixels(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode(); // <img> applies EXIF orientation, like the phone's gallery
+      let w = img.naturalWidth, h = img.naturalHeight;
+      if (w * h > MAX_PIXELS) { const k = Math.sqrt(MAX_PIXELS / (w * h)); w = Math.floor(w * k); h = Math.floor(h * k); }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0, w, h);
+      const rgba = x.getImageData(0, 0, w, h).data;
+      releaseCanvas(c);
+      return { rgba, w, h };
+    } catch (_) {
+      const heic = /\.(heic|heif)$/i.test(file.name) || /hei[cf]/.test(file.type);
+      throw new Error('"' + file.name + '" tidak bisa dibaca sebagai gambar' +
+        (heic ? ' (foto HEIC hanya bisa dibuka di iPhone/Safari; ubah ke JPG dulu).' : '.'));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function makeTiff(list) {
+    const files = [...list].filter(isImageFile);
+    if (!files.length || busy) return;
+    if (el.convert.open) el.convert.close();
+    const total = files.length;
+    startBusy('Menyiapkan…');
+    try {
+      await call({ type: 'tiffBegin' });
+      for (let k = 0; k < total; k++) {
+        step(total > 1 ? 'Membuat TIFF: gambar ' + (k + 1) + ' dari ' + total + '…' : 'Membuat TIFF…', k, total);
+        const p = await imagePixels(files[k]);
+        await call({ type: 'tiffAdd', rgba: p.rgba, width: p.w, height: p.h, dpi: 72 }, [p.rgba.buffer]);
+      }
+      step('Menyelesaikan…', total, total);
+      const { blob } = await call({ type: 'tiffEnd' });
+      const name = total === 1 ? baseOf(files[0].name) + '.tif' : 'gabungan-' + total + '-halaman.tif';
+      stopBusy();
+      showDone([new File([blob], name, { type: 'image/tiff' })], { fmt: 'tif', openable: true });
+    } catch (err) {
+      stopBusy();
+      if (err.message !== 'cancelled') toast(err.message || 'Gagal membuat TIFF.', true);
+      else toast('Dibatalkan.');
+    }
+  }
+
+  /* ---------------- result sheet ---------------- */
+  let result = null; // { files, zipName, openable }
+
+  function showDone(files, opt) {
+    result = { files, zipName: opt.zipName, openable: !!opt.openable };
+    const size = files.reduce((a, f) => a + f.size, 0);
+    const label = { pdf: 'PDF', jpg: 'JPG', png: 'PNG', tif: 'TIFF' }[opt.fmt];
+    el.doneTile.className = 'fmt-tile ' + opt.fmt;
+    el.doneTile.textContent = label;
+    el.doneName.textContent = files.length === 1 ? files[0].name : files.length + ' file ' + label;
+    el.doneSize.textContent = formatBytes(size) + (files.length > 1 ? ' · disimpan sebagai 1 file ZIP' : '');
+    const canShare = coarse && navigator.canShare && navigator.canShare({ files });
+    el.btnDoneShare.hidden = !canShare;
+    el.btnDoneSave.className = canShare ? 'secondary' : 'primary';
+    el.btnDoneOpen.hidden = !result.openable;
+    el.done.showModal();
+  }
+
+  async function shareResult() {
+    if (!result) return;
+    try {
+      await navigator.share({ files: result.files });
+      el.done.close();
+    } catch (err) {
+      if (err.name !== 'AbortError') toast('Tidak bisa membagikan. Coba "Simpan ke perangkat".', true);
+    }
+  }
+
+  async function saveResult() {
+    if (!result) return;
+    const fs = result.files;
+    if (fs.length === 1) download(fs[0]);
+    else {
+      const parts = [];
+      for (const f of fs) parts.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+      download(new File([TiffConvert.buildZip(parts)], result.zipName, { type: 'application/zip' }));
+    }
+    el.done.close();
+  }
+
   function download(file) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
@@ -470,8 +663,27 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     toast('Disimpan sebagai ' + file.name);
+  }
+
+  function openConvert() {
+    if (!doc || !image || busy) return;
+    const n = doc.pages.length;
+    el.scope.hidden = n < 2;
+    if (n < 2) scope = 'page';
+    $('scope-all').textContent = 'Semua halaman (' + n + ')';
+    el.scope.querySelectorAll('[data-scope]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.scope === scope)));
+    $('pdf-desc').textContent = scope === 'all' && n > 1
+      ? 'Semua ' + n + ' halaman jadi satu dokumen PDF'
+      : 'Dokumen, mudah dikirim lewat WA/email';
+    const notes = [];
+    if (rotation) notes.push('Rotasi ' + rotation + '° ikut diterapkan.');
+    const idx = scope === 'all' ? doc.pages.map((_, i) => i) : [doc.index];
+    if (idx.some((i) => doc.pages[i].width * doc.pages[i].height > MAX_PIXELS)) notes.push('Halaman yang sangat besar diperkecil agar muat di memori HP.');
+    el.convertNote.textContent = notes.join(' ');
+    el.convertNote.hidden = !notes.length;
+    if (!el.convert.open) el.convert.showModal();
   }
 
   /* ---------------- info sheet ---------------- */
@@ -507,7 +719,7 @@
       const note = document.createElement('p');
       note.className = 'note';
       const w = rotation % 180 ? image.h : image.w, h = rotation % 180 ? image.w : image.h;
-      note.textContent = 'Halaman ini ditampilkan diperkecil menjadi ' + w + ' × ' + h + ' px agar muat di memori HP. PNG yang disimpan juga berukuran ini.';
+      note.textContent = 'Halaman ini ditampilkan diperkecil menjadi ' + w + ' × ' + h + ' px agar muat di memori HP. Hasil konversi juga berukuran ini.';
       el.infoList.append(note);
     }
     el.info.showModal();
@@ -518,7 +730,7 @@
   const pick = () => { el.input.value = ''; el.input.click(); };
   $('btn-open').addEventListener('click', pick);
   $('btn-open-big').addEventListener('click', pick);
-  el.input.addEventListener('change', () => openFile(el.input.files[0]));
+  el.input.addEventListener('change', () => { const f = el.input.files[0]; el.input.value = ''; openFile(f); });
   el.btnPrev.addEventListener('click', () => doc && showPage(doc.index - 1));
   el.btnNext.addEventListener('click', () => doc && showPage(doc.index + 1));
   $('btn-pages').addEventListener('click', () => {
@@ -533,12 +745,32 @@
     view.fit = fitScale();
     animateTo(view.fit, 0, 0);
   });
-  $('btn-share').addEventListener('click', exportPng);
+  $('btn-convert').addEventListener('click', openConvert);
+  $('btn-convert-close').addEventListener('click', () => el.convert.close());
+  el.scope.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-scope]');
+    if (b) { scope = b.dataset.scope; openConvert(); }
+  });
+  el.convert.querySelectorAll('[data-fmt]').forEach((b) => b.addEventListener('click', () => convert(b.dataset.fmt)));
+  const pickImages = () => { el.imageInput.value = ''; el.imageInput.click(); };
+  $('btn-make-tiff').addEventListener('click', pickImages);
+  $('btn-make-tiff-2').addEventListener('click', pickImages);
+  el.imageInput.addEventListener('change', () => { const l = [...el.imageInput.files]; el.imageInput.value = ''; makeTiff(l); });
+  el.btnCancel.addEventListener('click', () => { cancelled = true; el.loadingText.textContent = 'Membatalkan…'; });
+  el.btnDoneShare.addEventListener('click', shareResult);
+  el.btnDoneSave.addEventListener('click', saveResult);
+  el.btnDoneOpen.addEventListener('click', () => {
+    const f = result && result.files[0];
+    el.done.close();
+    if (f) openFile(f);
+  });
+  $('btn-done-close').addEventListener('click', () => el.done.close());
+  [el.convert, el.done].forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
   el.btnInfo.addEventListener('click', showInfo);
   $('btn-info-close').addEventListener('click', () => el.info.close());
 
   document.addEventListener('keydown', (e) => {
-    if (el.info.open) return;
+    if (document.querySelector('dialog[open]') || busy) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); pick(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || !image) return;
     const v = vpSize();
@@ -562,8 +794,10 @@
   ['dragleave', 'drop'].forEach((t) => el.viewport.addEventListener(t, () => el.viewport.classList.remove('drop-over')));
   el.viewport.addEventListener('drop', (e) => {
     e.preventDefault();
-    const f = e.dataTransfer && e.dataTransfer.files[0];
-    if (f) openFile(f);
+    const list = e.dataTransfer ? [...e.dataTransfer.files] : [];
+    if (!list.length) return;
+    if (isTiffFile(list[0]) || !isImageFile(list[0])) openFile(list[0]); // non-images get the "not a TIFF" message
+    else makeTiff(list);
   });
   if (matchMedia('(pointer: coarse)').matches) $('drop-hint').hidden = true;
 
