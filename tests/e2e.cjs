@@ -116,6 +116,9 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     check(near(border, [0, 0, 0], 10), 'G4 frame line is black ' + JSON.stringify(border));
     await page.waitForFunction(() => document.querySelectorAll('.thumb canvas').length === 3, null, { timeout: 15000 });
     check(true, 'all 3 thumbnails rendered');
+    // Page 1 and its thumbnail come from one decode: 3 pages -> 3 decodes in total.
+    const dec = await page.evaluate(() => window.__tiffViewer.state.decodes);
+    check(dec === 3, 'no page decoded twice for page + thumbnail (decodes: ' + dec + ')');
     await page.screenshot({ path: path.join(OUT, slug + '-2-scan.png') });
 
     await page.click('#btn-next');

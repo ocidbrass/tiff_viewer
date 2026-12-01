@@ -17,9 +17,8 @@ const SHELL = [
   'manifest.webmanifest',
   'THIRD_PARTY_NOTICES.txt',
   'LICENSE',
-  'icons/icon-192.png',
-  'icons/icon-512.png',
-  'icons/apple-touch-icon.png',
+  // Launcher icons are not cached: the phone fetches them once when the app is
+  // installed and keeps its own copy, so caching them only slows the first visit.
   'icons/favicon.svg',
   'icons/favicon-32.png',
 ];
