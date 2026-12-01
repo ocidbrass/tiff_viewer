@@ -82,6 +82,11 @@ independen (pypdf, Pillow/libtiff, zipfile) lewat `tests/verify_outputs.py`;
 untuk ini perlu `pip install pypdf`.
 Screenshot tersimpan di `tests/out/`.
 
+`tests/security.cjs` menguji **file berbahaya**: file buatan yang dulu membuat
+decoder berputar selamanya atau kehabisan memori, ditambah 1200 file rusak hasil
+fuzzing. Setiap file harus ditolak dengan pesan atau dibuka dengan aman, tanpa
+hang atau crash (`python3 tests/make_samples.py && node tests/security.cjs`).
+
 `tests/upgrade.cjs` menguji **pembaruan** aplikasi yang sudah terpasang: versi
 lama dipasang dulu, lalu diganti versi baru (dengan aturan cache 10 menit seperti
 GitHub Pages), dan diperiksa bahwa HP benar-benar mendapat file versi baru,
@@ -115,6 +120,7 @@ memasang aplikasi otomatis mengambil file baru.
 
 | Versi | Isi |
 |---|---|
+| 1.3.2 | Keamanan: file TIFF rusak/berbahaya ditolak dengan pesan jelas (tidak lagi bisa membuat aplikasi macet atau kehabisan memori); pengaman waktu 60 detik; Content Security Policy; nama file dibersihkan |
 | 1.3.1 | Lebih hemat: memori untuk halaman besar turun ±70% dan lebih cepat dibuka; halaman tidak di-decode dua kali untuk thumbnail; unduhan pertama lebih kecil (ikon dioptimalkan dan tidak ikut di-cache offline) |
 | 1.3.0 | Ikon baru dengan tulisan TIFF besar; nomor versi tampil di aplikasi |
 | 1.2.2 | Pembaruan aplikasi dijamin sampai ke HP (tidak memakai file lama) |

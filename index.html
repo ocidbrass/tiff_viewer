@@ -2,6 +2,9 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
+  <!-- Content Security Policy: only this app's own files may run or load;
+       blob: is for images the user picks and files the app creates. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TIFF Viewer</title>
   <meta name="description" content="Buka, lihat, dan konversi file TIFF di HP, termasuk TIFF multi-halaman. Berjalan offline, file tidak diunggah ke mana pun.">
@@ -19,7 +22,7 @@
 </head>
 <body>
   <!-- Icon set (own artwork). Duotone parts use fill="currentColor" opacity=".18". -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <svg class="sprite" width="0" height="0" aria-hidden="true">
     <symbol id="i-open" viewBox="0 0 24 24">
       <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.1a2 2 0 0 1 1.4.6L11.4 7h7.1A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" fill="currentColor" opacity=".18" stroke="none"/>
       <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.1a2 2 0 0 1 1.4.6L11.4 7h7.1A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/>

@@ -65,9 +65,22 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) errors.push('CSP: ' + m.text()); });
     await page.goto(base);
     const slug = devName.replace(/\s+/g, '-').toLowerCase();
     await page.screenshot({ path: path.join(OUT, slug + '-0-empty.png') });
+
+    // Content Security Policy is active: an injected inline script is blocked and the
+    // browser reports the violation. (eval cannot be tested from here: Playwright's own
+    // evaluate() runs through the debugger, which CSP does not apply to.)
+    const csp = await page.evaluate(() => new Promise((resolve) => {
+      window.__injected = false;
+      document.addEventListener('securitypolicyviolation', (ev) => resolve({ blocked: ev.violatedDirective, injected: window.__injected }), { once: true });
+      const sc = document.createElement('script'); sc.textContent = 'window.__injected = true'; document.body.appendChild(sc);
+      setTimeout(() => resolve({ blocked: null, injected: window.__injected }), 1000);
+    }));
+    errors.splice(0); // the blocked attempt above is an expected CSP report
+    check(/^script-src/.test(csp.blocked || '') && csp.injected === false, 'CSP blocks injected inline scripts ' + JSON.stringify(csp));
 
     // App version: one source (js/version.js), shown on the start screen.
     const VERSION = fs.readFileSync(path.join(ROOT, 'js/version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
@@ -246,6 +259,30 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     st = await page.evaluate(() => window.__tiffViewer.state);
     check(st.image.origW === 8000 && st.image.w * st.image.h <= 16000000 && st.image.w > 3000, 'big 8000x8000 downscaled to ' + st.image.w + 'x' + st.image.h);
     check(near(await pixel(page, 0.25, 0.5), [0, 0, 0], 5) && near(await pixel(page, 0.75, 0.5), [255, 255, 255], 5), 'big page content preserved');
+
+    // Hostile files (see tests/security.cjs): refused with a message, the open file stays usable.
+    await openFixture(page, 'rgb_lzw.tif');
+    for (const f of ['ifd_loop.tif', 'tag_count_huge.tif', 'huge_rgb_30k.tif']) {
+      await openFixture(page, 'malicious/' + f);
+      const msg = await page.textContent('#toast');
+      check(/tidak aman|terlalu besar/.test(msg) && (await page.evaluate(() => window.__tiffViewer.state.doc.name)) === 'rgb_lzw.tif',
+        'hostile ' + f + ' refused, current file kept: "' + msg.slice(0, 60) + '"');
+    }
+    await openFixture(page, 'malicious/lzw_no_eoi.tif');
+    check((await page.evaluate(() => window.__tiffViewer.state.doc.name)) === 'lzw_no_eoi.tif', 'corrupt LZW strip opens without hanging');
+
+    // Watchdog: a decode that takes too long is stopped and the app recovers.
+    await page.evaluate(() => window.__tiffViewer.setCallTimeout(150));
+    await openFixture(page, 'big_g4.tif');
+    const wd = await page.textContent('#toast');
+    check(/dihentikan setelah/.test(wd) && await page.isVisible('#empty'), 'watchdog stops a stuck decode and returns to start: "' + wd.slice(0, 50) + '"');
+    await page.evaluate(() => window.__tiffViewer.setCallTimeout(60000));
+    await openFixture(page, 'rgb_lzw.tif');
+    check((await page.evaluate(() => window.__tiffViewer.state.image.w)) === 900, 'app works again after the watchdog');
+
+    // File names from outside are cleaned before use in downloads / ZIP entries.
+    const names = await page.evaluate(() => ['../../etc/passwd.tif', 'a\\b/c.tif', '\u0000x.tif', '..tif'].map(window.__tiffViewer.baseOf));
+    check(JSON.stringify(names) === JSON.stringify(['etc_passwd', 'a_b_c', 'x', 'gambar']), 'unsafe file names cleaned ' + JSON.stringify(names));
 
     // Not a TIFF -> friendly error, app still usable.
     await openFixture(page, 'not_a_tiff.tif');

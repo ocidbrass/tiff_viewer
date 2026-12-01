@@ -37,21 +37,36 @@
       pending.delete(e.data.id);
       if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data);
     };
-    worker.onerror = (e) => {
-      e.preventDefault();
-      // Usually out of memory on a huge file: fail everything and start fresh.
-      const err = new Error('Memori HP tidak cukup untuk membuka file ini.');
-      pending.forEach((p) => p.reject(err));
-      pending.clear();
-      worker.terminate();
-      startWorker();
-      doc = null;
-    };
+    // Usually out of memory on a huge file.
+    worker.onerror = (e) => { e.preventDefault(); workerLost('Memori HP tidak cukup untuk membuka file ini.'); };
   }
+
+  // Watchdog: a decode that never finishes (corrupt or hostile file, or a bug
+  // nobody has found yet) is stopped instead of leaving the app stuck.
+  let callTimeoutMs = 60000;
+
+  /* The worker had to be replaced: fail every request, start a fresh worker
+   * and return to the start screen, since the new worker no longer holds the file. */
+  function workerLost(message) {
+    const err = new Error(message);
+    pending.forEach((p) => p.reject(err));
+    pending.clear();
+    worker.terminate();
+    startWorker();
+    if (doc) resetToStart();
+    loads++; // the attempt in progress has ended (tests wait on this)
+    toast(message, true);
+  }
+
   function call(msg, transfer) {
     return new Promise((resolve, reject) => {
       const id = nextId++;
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => workerLost('File ini terlalu berat atau rusak: proses dihentikan setelah ' +
+        Math.round(callTimeoutMs / 1000) + ' detik.'), callTimeoutMs);
+      pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
       worker.postMessage(Object.assign({ id }, msg), transfer || []);
     });
   }
@@ -64,6 +79,21 @@
   const view = { s: 1, tx: 0, ty: 0, fit: 1, atFit: true };
   let pageToken = 0;
   let loads = 0;        // finished open/page attempts (used by tests)
+
+  function resetToStart() {
+    doc = null; image = null; pageToken++;
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    canvas.hidden = true;
+    el.empty.hidden = false;
+    el.toolbar.hidden = true;
+    el.thumbs.hidden = true;
+    el.thumbs.textContent = '';
+    el.btnInfo.disabled = true;
+    el.viewport.classList.remove('has-image');
+    el.fileName.textContent = 'TIFF Viewer';
+    el.fileSub.textContent = '';
+    document.title = 'TIFF Viewer';
+  }
 
   /* ---------------- helpers ---------------- */
   let toastTimer = 0;
@@ -466,7 +496,11 @@
   const coarse = matchMedia('(pointer: coarse)').matches;
   let busy = false, cancelled = false, scope = 'page';
 
-  const baseOf = (name) => (name || 'gambar').replace(/\.[a-z0-9]{2,5}$/i, '');
+  // File names come from outside (picker, share sheet): keep them to a safe
+  // plain name before using them for downloads and ZIP entries.
+  const baseOf = (name) => String(name || '').replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_')
+    .replace(/^[.\s_]+|[.\s]+$/g, '').slice(0, 100) || 'gambar';
   const pad = (i, n) => String(i).padStart(String(n).length, '0');
 
   function toBlob(c, type, quality) {
@@ -910,6 +944,9 @@
   }
   takeSharedFile();
 
+  // updateViaCache 'none': update checks always ask the server for sw.js and
+  // js/version.js. Otherwise a release that only raises the version could wait
+  // up to 10 minutes (GitHub Pages' browser-cache time) before phones see it.
   if ('serviceWorker' in navigator && window.isSecureContext) {
     // A new version took over (an update, not the first install): show it.
     const hadController = !!navigator.serviceWorker.controller;
@@ -919,10 +956,10 @@
       else toast('Versi baru aplikasi sudah terpasang. Tutup lalu buka lagi untuk memakainya.');
     });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* offline mode unavailable */ });
     });
   }
 
   // Exposed for automated tests only.
-  window.__tiffViewer = { openFile, get state() { return { doc, image, rotation, loads, thumbsMade, decodes, view: Object.assign({}, view) }; } };
+  window.__tiffViewer = { openFile, setCallTimeout: (ms) => { callTimeoutMs = ms; }, baseOf, get state() { return { doc, image, rotation, loads, thumbsMade, decodes, view: Object.assign({}, view) }; } };
 })();

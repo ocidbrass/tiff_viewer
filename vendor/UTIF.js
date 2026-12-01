@@ -837,8 +837,12 @@ UTIF.decode._decodeLZW = function(data, off, tgt, toff)
 
 	var ClearCode = 256, EoiCode = 257;
 	var v = 0, Code = 0, OldCode = 0;
+	// [tiff_viewer patch] Stop at the end of the input or when the output is full. Upstream only
+	// stops at an EOI code, so a corrupt strip without one looped forever (found by fuzzing).
+	var dlen = data.length, tlen = tgt.length;
 	while(true)
 	{
+		if((boff>>>3) >= dlen || toff >= tlen) break;
 		v = (data[boff>>>3]<<16) | (data[(boff+8)>>>3]<<8) | data[(boff+16)>>>3];
 		Code = ( v>>(24-(boff&7)-bits) )    &   ((1<<bits)-1);  boff+=bits;
 

@@ -76,6 +76,62 @@ function describe(ifd) {
   };
 }
 
+/* Safety check before UTIF parses the file. UTIF trusts the file's own
+ * numbers, so a tiny malicious file could make it loop forever or allocate
+ * gigabytes (found with crafted files and fuzzing). Rejects:
+ *  - chains of IFDs (pages) that loop back or are absurdly long,
+ *  - tags claiming more data than the whole file holds,
+ *  - images larger than MAX_IMAGE_PIXELS. */
+const MAX_IMAGE_PIXELS = 150e6; // A3 at 600 DPI is ~70 MP
+const MAX_IFDS = 10000;
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
+const SUB_IFD_TAGS = [330, 34665, 34853, 50740];
+
+function unsafe(why) {
+  const e = new Error('File rusak atau tidak aman untuk dibuka (' + why + ').');
+  e.unsafe = true;
+  return e;
+}
+
+function validateTiff(buf, le) {
+  const v = new DataView(buf), len = buf.byteLength;
+  const u16 = (o) => v.getUint16(o, le), u32 = (o) => v.getUint32(o, le);
+  const seen = new Set();
+  let count = 0;
+  const walk = (start, depth) => {
+    let off = start;
+    while (off !== 0) {
+      if (off + 2 > len) return; // pointer past the end: UTIF stops there too
+      if (seen.has(off)) throw unsafe('daftar halaman berputar');
+      seen.add(off);
+      if (++count > MAX_IFDS) throw unsafe('terlalu banyak halaman');
+      const n = u16(off);
+      if (off + 2 + n * 12 + 4 > len) throw unsafe('tabel tag terpotong');
+      let w = 0, h = 0;
+      for (let i = 0; i < n; i++) {
+        const e = off + 2 + i * 12, tag = u16(e), type = u16(e + 2), cnt = u32(e + 4);
+        const size = (TYPE_SIZE[type] || 1) * cnt;
+        if (size > len) throw unsafe('tag ' + tag + ' mengaku lebih besar dari file');
+        const one = () => (type === 3 ? u16(e + 8) : u32(e + 8));
+        if (tag === 256) w = one();
+        if (tag === 257) h = one();
+        if (SUB_IFD_TAGS.includes(tag) && depth < 4 && (type === 4 || type === 13) && cnt >= 1) {
+          if (cnt === 1) walk(u32(e + 8), depth + 1);
+          else { const at = u32(e + 8); for (let j = 0; j < cnt && at + 4 * j + 4 <= len; j++) walk(u32(at + 4 * j), depth + 1); }
+        }
+      }
+      if (w * h > MAX_IMAGE_PIXELS) {
+        const e = new Error('Gambar terlalu besar untuk dibuka di HP (' + w + ' × ' + h + ' piksel, batas ' + (MAX_IMAGE_PIXELS / 1e6) + ' megapiksel).');
+        e.unsafe = true;
+        throw e;
+      }
+      if (depth > 0) return; // sub-IFDs: only the first one in the chain is read by UTIF
+      off = u32(off + 2 + n * 12);
+    }
+  };
+  walk(u32(4), 0);
+}
+
 function open(buf) {
   const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
   const isLE = head[0] === 0x49 && head[1] === 0x49 && head[2] === 42 && head[3] === 0;
@@ -86,6 +142,7 @@ function open(buf) {
       ? 'Format BigTIFF (file > 4 GB) belum didukung.'
       : 'Ini bukan file TIFF (tanda tangan file tidak cocok).');
   }
+  validateTiff(buf, isLE);
   const ifds = UTIF.decode(buf);
   // Real pages: have a width, and are not marked as reduced-resolution previews.
   const real = ifds.filter((ifd) => ifd.t256 && !((first(ifd, 254) || 0) & 1));
