@@ -9,6 +9,8 @@
   const THUMB_PX = Math.round(76 * Math.min(3, window.devicePixelRatio || 1));
 
   const $ = (id) => document.getElementById(id);
+  const APP_VERSION = self.APP_VERSION || '?';
+  document.querySelectorAll('[data-app-version]').forEach((n) => { n.textContent = APP_VERSION; });
   const el = {
     viewport: $('viewport'), empty: $('empty'), loading: $('loading'), loadingText: $('loading-text'),
     zoomBadge: $('zoom-badge'), toolbar: $('toolbar'), thumbs: $('thumbs'), fileName: $('file-name'),
@@ -774,6 +776,7 @@
       ['Software', m.software],
       ['Tanggal', m.dateTime],
       ['Rotasi tampilan', rotation ? rotation + '°' : null],
+      ['Versi aplikasi', APP_VERSION],
     ];
     el.infoList.textContent = '';
     for (const [k, v] of rows) {
