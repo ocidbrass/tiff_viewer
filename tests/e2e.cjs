@@ -60,13 +60,23 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
 
   for (const devName of ['Pixel 7', 'iPhone 14']) {
     console.log('\n== ' + devName + ' ==');
-    const ctx = await browser.newContext({ ...devices[devName], acceptDownloads: true });
+    const ctx = await browser.newContext({ ...devices[devName], acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(base);
     const slug = devName.replace(/\s+/g, '-').toLowerCase();
     await page.screenshot({ path: path.join(OUT, slug + '-0-empty.png') });
+
+    // Share-app button: no Web Share here -> link copied to the clipboard.
+    await page.click('#btn-share-app');
+    await page.waitForFunction(() => /Link aplikasi disalin/.test(document.querySelector('#toast').textContent));
+    check((await page.evaluate(() => navigator.clipboard.readText())) === base, 'share-app copies app link ' + base);
+    // With Web Share available it is used, with the app's home URL.
+    await page.evaluate(() => { navigator.share = (d) => { window.__shared = d; return Promise.resolve(); }; });
+    await page.click('#btn-share-app');
+    const shared = await page.evaluate(() => window.__shared);
+    check(shared && shared.url === base && /TIFF Viewer/.test(shared.text), 'share-app uses Web Share with app URL');
     const lic = await page.request.get(base + (await page.getAttribute('.legal a', 'href')));
     const licText = await lic.text();
     check(lic.ok() && /Apache License/.test(licText) && /Photopea/.test(licText) && /Zlib|zlib/.test(licText),

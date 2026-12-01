@@ -132,6 +132,7 @@ button { font: inherit; color: inherit; }
 .topbar .icon-btn { color: var(--accent); }
 .title {
   flex: 1;
+  margin-left: 44px; /* balance the two buttons on the right so the title stays centred */
   min-width: 0;
   display: flex;
   flex-direction: column;

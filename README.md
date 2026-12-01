@@ -19,6 +19,7 @@ HP Anda dan tidak diunggah ke server mana pun.
   - Banyak halaman JPG/PNG bisa dibagikan sekaligus (mis. disimpan ke Galeri) atau disimpan sebagai satu file ZIP. Rotasi yang sedang dipakai ikut diterapkan.
 - **Gambar → TIFF**: ubah JPG/PNG/foto HP menjadi TIFF (kompresi LZW, format TIFF yang paling luas didukung). Pilih beberapa gambar untuk membuat TIFF multi-halaman; transparansi tetap dipertahankan.
 - **Android**: terima file TIFF dari menu *Bagikan* aplikasi lain (setelah dipasang)
+- Tombol **Bagikan aplikasi** di bar atas: kirim link aplikasi lewat WA/Telegram/email (atau salin link)
 - Mode gelap otomatis; di komputer bisa drag & drop, scroll-zoom, dan pintasan keyboard
 
 ### Format yang didukung
