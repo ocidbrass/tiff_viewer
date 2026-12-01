@@ -896,6 +896,13 @@
   takeSharedFile();
 
   if ('serviceWorker' in navigator && window.isSecureContext) {
+    // A new version took over (an update, not the first install): show it.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      if (!doc && !busy) location.reload(); // nothing open yet: switch now
+      else toast('Versi baru aplikasi sudah terpasang. Tutup lalu buka lagi untuk memakainya.');
+    });
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
     });
