@@ -82,10 +82,20 @@ js/app.js               UI, gestur sentuh, halaman, rotasi, ekspor, PWA
 js/decoder-worker.js    decode TIFF di background (Web Worker)
 sw.js                   service worker: offline + penerima menu Bagikan
 manifest.webmanifest    nama, ikon, share target
-vendor/                 UTIF.js + pako (MIT), lihat vendor/README.md
+vendor/                 UTIF.js + pako + lisensinya, lihat vendor/README.md
+LICENSE                 lisensi MIT aplikasi ini
+THIRD_PARTY_NOTICES.txt lisensi semua komponen pihak ketiga
 icons/                  ikon aplikasi (dibuat oleh tests/make_icons.py)
 tests/                  pembuat file uji, ikon, dan tes end-to-end
 ```
+
+## Lisensi
+
+Kode aplikasi ini berlisensi [MIT](LICENSE) © 2026 ocidbrass. Komponen pihak
+ketiga di `vendor/` memakai lisensinya sendiri (MIT, Zlib, Apache 2.0); semuanya
+tercantum di [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), yang juga
+ditautkan dari dalam aplikasi. Jika menyalin atau mengubah aplikasi ini, file
+`LICENSE` dan `THIRD_PARTY_NOTICES.txt` harus tetap disertakan.
 
 Jika mengubah file aplikasi, naikkan `VERSION` di `sw.js` agar HP yang sudah
 memasang aplikasi mengambil versi baru.

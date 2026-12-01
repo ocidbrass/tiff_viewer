@@ -66,6 +66,10 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     await page.goto(base);
     const slug = devName.replace(/\s+/g, '-').toLowerCase();
     await page.screenshot({ path: path.join(OUT, slug + '-0-empty.png') });
+    const lic = await page.request.get(base + (await page.getAttribute('.legal a', 'href')));
+    const licText = await lic.text();
+    check(lic.ok() && /Apache License/.test(licText) && /Photopea/.test(licText) && /Zlib|zlib/.test(licText),
+      'license link serves third-party notices (UTIF, PDF.js Apache 2.0, pako/zlib)');
 
     // Colour checks: left = red, right = blue, bottom = green.
     for (const f of ['rgb_lzw.tif', 'rgb_jpeg.tif', 'ycbcr_jpeg.tif', 'rgb_none.tif', 'palette_packbits.tif', 'cmyk.tif']) {

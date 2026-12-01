@@ -6,6 +6,11 @@ Kept in the repo (not loaded from a CDN) so the app works offline.
 |---|---|---|
 | `UTIF.js` | [utif 3.1.0](https://www.npmjs.com/package/utif) (Photopea) | MIT, see `UTIF.LICENSE` |
 | `pako_inflate.min.js` | [pako 1.0.11](https://www.npmjs.com/package/pako) `dist/pako_inflate.min.js` | MIT + Zlib, see `pako.LICENSE` |
+| JPEG decoder inside `UTIF.js` | derived from [PDF.js](https://github.com/mozilla/pdf.js) `jpg.js` (Mozilla) | Apache 2.0, see `pdfjs-jpg.LICENSE` |
+
+All notices are collected in `/THIRD_PARTY_NOTICES.txt`, which the app links to
+("Lisensi & komponen open source") so users receive them too. If you update a
+library, update that file as well.
 
 ## Local patch to UTIF.js
 

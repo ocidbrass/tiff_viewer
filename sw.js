@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v1';
+const VERSION = 'tiff-viewer-v2';
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',
@@ -12,6 +12,7 @@ const SHELL = [
   'vendor/UTIF.js',
   'vendor/pako_inflate.min.js',
   'manifest.webmanifest',
+  'THIRD_PARTY_NOTICES.txt',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',

@@ -150,6 +150,9 @@ button { font: inherit; color: inherit; }
 .empty h1 { font-size: 22px; margin: 12px 0 6px; }
 .empty p { color: var(--text-2); margin: 0 0 20px; }
 .empty .hint { margin: 14px 0 0; font-size: 13px; }
+.empty .legal { margin: 28px 0 0; font-size: 12px; }
+.legal a, .sheet-foot a { color: var(--text-2); }
+.sheet-foot { margin: 18px 20px 0; font-size: 12px; text-align: center; }
 
 .primary {
   display: inline-flex;
