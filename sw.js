@@ -1,7 +1,7 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v3';
+const VERSION = 'tiff-viewer-v4';
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',

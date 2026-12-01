@@ -686,6 +686,34 @@
     if (!el.convert.open) el.convert.showModal();
   }
 
+  /* ---------------- share this app ---------------- */
+  async function shareApp() {
+    const url = new URL('./', location.href).href; // app home, without any file or query
+    const data = {
+      title: 'TIFF Viewer',
+      text: 'TIFF Viewer: buka & konversi file TIFF di HP (PDF, JPG, PNG). Gratis, bisa offline, file tidak diunggah ke mana pun.',
+      url,
+    };
+    if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+      try { await navigator.share(data); return; }
+      catch (err) { if (err.name === 'AbortError') return; } // otherwise fall back to copying
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch (_) {
+      const t = document.createElement('textarea');
+      t.value = url;
+      t.setAttribute('readonly', '');
+      t.style.position = 'fixed';
+      t.style.opacity = '0';
+      document.body.appendChild(t);
+      t.select();
+      document.execCommand('copy');
+      t.remove();
+    }
+    toast('Link aplikasi disalin: ' + url);
+  }
+
   /* ---------------- info sheet ---------------- */
   function showInfo() {
     if (!doc) return;
@@ -767,6 +795,7 @@
   $('btn-done-close').addEventListener('click', () => el.done.close());
   [el.convert, el.done].forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
   el.btnInfo.addEventListener('click', showInfo);
+  $('btn-share-app').addEventListener('click', shareApp);
   $('btn-info-close').addEventListener('click', () => el.info.close());
 
   document.addEventListener('keydown', (e) => {
