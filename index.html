@@ -114,7 +114,7 @@
           <svg><use href="#i-image"/></svg> Buat TIFF dari gambar
         </button>
         <p class="hint" id="drop-hint">atau seret file ke sini</p>
-        <p class="legal"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
+        <p class="legal"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener" data-licenses>Lisensi &amp; komponen open source</a></p>
       </div>
     </section>
 
@@ -146,7 +146,7 @@
       <button class="icon-btn" id="btn-info-close" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
     </div>
     <dl id="info-list"></dl>
-    <p class="sheet-foot"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
+    <p class="sheet-foot"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener" data-licenses>Lisensi &amp; komponen open source</a></p>
   </dialog>
 
   <dialog id="convert-dialog" class="sheet" aria-labelledby="convert-title">
@@ -179,6 +179,20 @@
         <span class="fmt-tile tif">TIFF</span>
         <span class="fmt-text"><b>Buat TIFF dari gambar</b><small>Ubah JPG/PNG/foto menjadi TIFF. Pilih beberapa gambar untuk TIFF multi-halaman.</small></span>
       </button>
+    </div>
+  </dialog>
+
+  <dialog id="license-dialog" class="sheet tall" aria-labelledby="license-title">
+    <div class="sheet-head">
+      <h2 id="license-title">Lisensi</h2>
+      <button class="icon-btn" id="btn-license-close" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="license-body">
+      <p class="sheet-note">TIFF Viewer adalah perangkat lunak open source. Kode aplikasi berlisensi MIT; komponen pihak ketiga memakai lisensinya masing-masing.</p>
+      <h3>Aplikasi ini</h3>
+      <pre id="license-app">Memuat…</pre>
+      <h3>Komponen pihak ketiga</h3>
+      <pre id="license-third">Memuat…</pre>
     </div>
   </dialog>
 

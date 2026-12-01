@@ -16,7 +16,8 @@ const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json', '.tif': 'image/tiff' };
+  '.webmanifest': 'application/manifest+json', '.tif': 'image/tiff', '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml' }; // same types GitHub Pages sends
 const server = http.createServer((req, res) => {
   const p = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   const file = fs.existsSync(p) && fs.statSync(p).isDirectory() ? path.join(p, 'index.html') : p;
@@ -247,6 +248,47 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     check(errors.length === 0, 'no page errors ' + JSON.stringify(errors));
     await ctx.close();
   }
+
+  // ---- Installed-app conditions: service worker active, then offline ----
+  console.log('\n== Service worker / offline ==');
+  const sctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const sp = await sctx.newPage();
+  const swErrors = [];
+  sp.on('pageerror', (e) => swErrors.push(e.message));
+  await sp.goto(base);
+  await sp.evaluate(() => navigator.serviceWorker.ready);
+  await sp.reload();
+  check(await sp.evaluate(() => !!navigator.serviceWorker.controller), 'page is controlled by the service worker');
+  const openLicenses = async (label) => {
+    await sp.click('.legal a');
+    await sp.waitForSelector('#license-dialog[open]');
+    await sp.waitForFunction(() => !/Memuat/.test(document.querySelector('#license-third').textContent));
+    const app = await sp.textContent('#license-app'), third = await sp.textContent('#license-third');
+    check(/MIT License/.test(app) && /ocidbrass/.test(app) && /Apache License/.test(third) && /Photopea/.test(third) && /zlib/i.test(third),
+      'license sheet shows app + third-party licenses (' + label + ')');
+  };
+  await openLicenses('online');
+  check(sp.url() === base, 'license link stays inside the app');
+  await sp.waitForTimeout(350);
+  await sp.screenshot({ path: path.join(OUT, 'pixel-7-8-licenses.png') });
+  await sp.click('#btn-license-close');
+  check(!(await sp.isVisible('#license-dialog')), 'license sheet closes');
+  // Direct navigation to the text file must give the text, not the app (the reported bug).
+  await sp.goto(base + 'THIRD_PARTY_NOTICES.txt');
+  const txt = await sp.evaluate(() => document.body.innerText);
+  check(/^TIFF Viewer - third-party notices/.test(txt), 'THIRD_PARTY_NOTICES.txt opens as text with service worker active');
+  // Offline: app, licenses and decoding all keep working from the cache.
+  await sctx.setOffline(true);
+  await sp.goto(base);
+  check((await sp.title()) === 'TIFF Viewer', 'app loads offline');
+  await openLicenses('offline');
+  await sp.click('#btn-license-close');
+  await openFixture(sp, 'scan_g4_3pages.tif');
+  check((await sp.evaluate(() => window.__tiffViewer.state.doc.pages.length)) === 3, 'TIFF opens offline');
+  await sp.goto(base + 'THIRD_PARTY_NOTICES.txt');
+  check(/^TIFF Viewer - third-party notices/.test(await sp.evaluate(() => document.body.innerText)), 'license text file opens offline');
+  check(swErrors.length === 0, 'no page errors with service worker ' + JSON.stringify(swErrors));
+  await sctx.close();
 
   // Dark mode screenshot.
   const dctx = await browser.newContext({ ...devices['Pixel 7'], colorScheme: 'dark' });
