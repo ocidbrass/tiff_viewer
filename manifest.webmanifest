@@ -1,0 +1,31 @@
+{
+  "name": "TIFF Viewer",
+  "short_name": "TIFF Viewer",
+  "description": "Buka dan lihat file TIFF, termasuk multi-halaman. Berjalan offline.",
+  "lang": "id",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        { "name": "file", "accept": ["image/tiff", "image/tif", ".tif", ".tiff"] }
+      ]
+    }
+  },
+  "file_handlers": [
+    { "action": "./", "accept": { "image/tiff": [".tif", ".tiff"] } }
+  ]
+}

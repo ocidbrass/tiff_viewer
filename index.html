@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TIFF Viewer</title>
+  <meta name="description" content="Buka dan lihat file TIFF di HP, termasuk TIFF multi-halaman. Berjalan offline, file tidak diunggah ke mana pun.">
+  <meta name="theme-color" content="#14161a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TIFF Viewer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.6 9A8 8 0 1 1 6 17.5"/></symbol>
+    <symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.4 9A8 8 0 1 0 18 17.5"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-pages" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <button class="icon-btn" id="btn-open" type="button" aria-label="Buka file"><svg><use href="#i-open"/></svg></button>
+    <div class="title">
+      <span id="file-name">TIFF Viewer</span>
+      <span id="file-sub" class="sub"></span>
+    </div>
+    <button class="icon-btn" id="btn-info" type="button" aria-label="Info file" disabled><svg><use href="#i-info"/></svg></button>
+  </header>
+
+  <main id="viewport" class="viewport" tabindex="0" aria-label="Tampilan gambar">
+    <canvas id="canvas" hidden></canvas>
+
+    <section id="empty" class="empty">
+      <div class="empty-card">
+        <svg class="empty-logo" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="8" y="6" width="40" height="52" rx="5"/><path d="M8 44l12-12 10 10 6-6 12 12"/><circle cx="34" cy="22" r="4"/>
+          <rect x="30" y="34" width="28" height="16" rx="4" class="tag"/><text x="44" y="46" text-anchor="middle">TIFF</text>
+        </svg>
+        <h1>Lihat file TIFF</h1>
+        <p>Foto, hasil scan, atau dokumen fax, termasuk TIFF multi-halaman. File hanya dibuka di HP ini dan tidak diunggah ke mana pun.</p>
+        <button id="btn-open-big" class="primary" type="button">
+          <svg><use href="#i-open"/></svg> Buka file TIFF
+        </button>
+        <p class="hint" id="drop-hint">atau seret file ke sini</p>
+        <p class="legal"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
+      </div>
+    </section>
+
+    <div id="loading" class="loading" hidden><div class="spinner"></div><span id="loading-text">Membuka…</span></div>
+    <div id="zoom-badge" class="zoom-badge" hidden></div>
+  </main>
+
+  <nav id="thumbs" class="thumbs" hidden aria-label="Daftar halaman"></nav>
+
+  <footer class="toolbar" id="toolbar" hidden>
+    <button class="icon-btn" id="btn-prev" type="button" aria-label="Halaman sebelumnya"><svg><use href="#i-prev"/></svg></button>
+    <button class="page-ind" id="btn-pages" type="button" aria-label="Tampilkan daftar halaman"><span id="page-ind">1 / 1</span></button>
+    <button class="icon-btn" id="btn-next" type="button" aria-label="Halaman berikutnya"><svg><use href="#i-next"/></svg></button>
+    <span class="sep"></span>
+    <button class="icon-btn" id="btn-rotl" type="button" aria-label="Putar ke kiri"><svg><use href="#i-rotl"/></svg></button>
+    <button class="icon-btn" id="btn-rotr" type="button" aria-label="Putar ke kanan"><svg><use href="#i-rotr"/></svg></button>
+    <button class="icon-btn" id="btn-fit" type="button" aria-label="Pas layar"><svg><use href="#i-fit"/></svg></button>
+    <button class="icon-btn" id="btn-share" type="button" aria-label="Simpan atau bagikan sebagai PNG"><svg><use href="#i-share"/></svg></button>
+  </footer>
+
+  <dialog id="info-dialog" class="sheet" aria-labelledby="info-title">
+    <div class="sheet-head">
+      <h2 id="info-title">Info file</h2>
+      <button class="icon-btn" id="btn-info-close" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <dl id="info-list"></dl>
+    <p class="sheet-foot"><a href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">Lisensi &amp; komponen open source</a></p>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <input type="file" id="file-input" accept=".tif,.tiff,image/tiff" hidden>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
