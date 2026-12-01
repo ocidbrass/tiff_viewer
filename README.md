@@ -106,6 +106,22 @@ icons/                  ikon aplikasi; sumbernya icons/icon.svg, PNG dibuat oleh
 tests/                  pembuat file uji, ikon, dan tes end-to-end
 ```
 
+## Versi
+
+Nomor versi ada di satu tempat: `js/version.js`. Versi itu tampil di layar awal,
+lembar Info, dan lembar Lisensi, dan dipakai service worker sebagai nama cache.
+Jadi **setiap rilis cukup menaikkan versi di file itu**, dan HP yang sudah
+memasang aplikasi otomatis mengambil file baru.
+
+| Versi | Isi |
+|---|---|
+| 1.3.0 | Ikon baru dengan tulisan TIFF besar; nomor versi tampil di aplikasi |
+| 1.2.2 | Pembaruan aplikasi dijamin sampai ke HP (tidak memakai file lama) |
+| 1.2.1 | Link lisensi diperbaiki, lisensi tampil di dalam aplikasi (juga offline) |
+| 1.2.0 | Tombol bagikan aplikasi |
+| 1.1.0 | Konversi PDF/JPG/PNG dan gambar → TIFF; tampilan dan ikon baru |
+| 1.0.0 | Penampil TIFF untuk HP (multi-halaman, zoom, rotasi, offline) |
+
 ## Lisensi
 
 Kode aplikasi ini berlisensi [MIT](LICENSE) © 2026 ocidbrass. Komponen pihak
@@ -114,5 +130,4 @@ tercantum di [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), yang juga
 ditautkan dari dalam aplikasi. Jika menyalin atau mengubah aplikasi ini, file
 `LICENSE` dan `THIRD_PARTY_NOTICES.txt` harus tetap disertakan.
 
-Jika mengubah file aplikasi, naikkan `VERSION` di `sw.js` agar HP yang sudah
-memasang aplikasi mengambil versi baru.
+Jika mengubah file aplikasi, naikkan versi di `js/version.js` (lihat *Versi*).

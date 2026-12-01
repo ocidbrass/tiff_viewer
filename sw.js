@@ -1,13 +1,15 @@
 /* Service worker: offline app shell + Android share-target receiver. */
 'use strict';
 
-const VERSION = 'tiff-viewer-v6';
+self.importScripts('js/version.js');
+const VERSION = 'tiff-viewer-' + self.APP_VERSION;
 const SHARED = 'tiff-viewer-shared';
 const SHELL = [
   './',
   'index.html',
   'css/style.css',
   'js/app.js',
+  'js/version.js',
   'js/decoder-worker.js',
   'js/convert.js',
   'vendor/UTIF.js',

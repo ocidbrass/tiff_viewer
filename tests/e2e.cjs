@@ -69,6 +69,10 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     const slug = devName.replace(/\s+/g, '-').toLowerCase();
     await page.screenshot({ path: path.join(OUT, slug + '-0-empty.png') });
 
+    // App version: one source (js/version.js), shown on the start screen.
+    const VERSION = fs.readFileSync(path.join(ROOT, 'js/version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+    check((await page.textContent('.app-version')).trim() === 'Versi ' + VERSION, 'start screen shows version ' + VERSION);
+
     // Share-app button: no Web Share here -> link copied to the clipboard.
     await page.click('#btn-share-app');
     await page.waitForFunction(() => /Link aplikasi disalin/.test(document.querySelector('#toast').textContent));
@@ -175,6 +179,7 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     await page.click('#btn-info');
     const info = await page.textContent('#info-list');
     check(/CCITT Group 4/.test(info) && /150 DPI/.test(info) && /1240 × 1754/.test(info), 'info sheet shows compression, DPI, size');
+    check(info.includes('Versi aplikasi') && info.includes(VERSION), 'info sheet shows app version');
     await page.waitForTimeout(400); // let the sheet animation finish
     await page.screenshot({ path: path.join(OUT, slug + '-4-info.png') });
     await page.click('#btn-info-close');
@@ -268,6 +273,9 @@ const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
       'license sheet shows app + third-party licenses (' + label + ')');
   };
   await openLicenses('online');
+  const swVersion = fs.readFileSync(path.join(ROOT, 'js/version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+  check((await sp.textContent('#license-dialog [data-app-version]')) === swVersion, 'license sheet shows app version');
+  check((await sp.evaluate(() => caches.keys())).includes('tiff-viewer-' + swVersion), 'service worker cache is named after the app version');
   check(sp.url() === base, 'license link stays inside the app');
   await sp.waitForTimeout(350);
   await sp.screenshot({ path: path.join(OUT, 'pixel-7-8-licenses.png') });

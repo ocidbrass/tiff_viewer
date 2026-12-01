@@ -1,6 +1,6 @@
 /* Update test: a phone that installed an OLD version gets a NEW one.
  *   git worktree add /tmp/old <old-commit>
- *   node tests/upgrade.cjs /tmp/old . tiff-viewer-vN   (vN = VERSION in the new sw.js)
+ *   node tests/upgrade.cjs /tmp/old .   (cache name is taken from the new js/version.js)
  * Serves files with Cache-Control: max-age=600 like GitHub Pages, so a service
  * worker that installs from the HTTP cache (stale files) is caught. */
 
@@ -20,24 +20,29 @@ let fail = 0; const check = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') 
   await new Promise((r) => srv.listen(0, r)); const base = 'http://localhost:' + srv.address().port + '/';
   const b = await chromium.launch(); const ctx = await b.newContext(devices['Pixel 7']); const pg = await ctx.newPage();
   await pg.goto(base); await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload();
-  const OLD = (await pg.evaluate(() => caches.keys())).find((k) => /^tiff-viewer-v\d+$/.test(k));
+  const OLD = (await pg.evaluate(() => caches.keys())).find((k) => /^tiff-viewer-(v\d+|\d+\.\d+\.\d+)$/.test(k));
   check(!!OLD, 'old version installed (cache ' + OLD + ')');
 
   ROOT = process.argv[3]; // deploy the fix
   // User opens the app again: browser checks sw.js (bypasses HTTP cache for SW scripts), installs v5.
-  const NEW = process.argv[4];
+  const verFile = path.join(process.argv[3], 'js/version.js');
+  const NEW = process.argv[4] || 'tiff-viewer-' + fs.readFileSync(verFile, 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
   await pg.goto(base);
   // Wait until the new worker is active and the old cache is gone.
   // Poll explicitly (waitForFunction treats an async predicate's Promise as truthy).
   const t0 = Date.now();
   for (;;) {
-    const k = await pg.evaluate(() => caches.keys());
+    // The page may reload itself when the new version takes over (newer apps do).
+    const k = await pg.evaluate(() => caches.keys()).catch(() => []);
     if (k.includes(NEW) && !k.includes(OLD)) break;
     if (Date.now() - t0 > 20000) { console.log('    timeout waiting for update, keys', JSON.stringify(k)); break; }
     await pg.waitForTimeout(250);
   }
   console.log('    update took ' + (Date.now() - t0) + ' ms');
-  await pg.waitForTimeout(1000);
+  await pg.waitForTimeout(1500);
+  const selfReloaded = await pg.evaluate(() => !!document.querySelector('[data-app-version]') &&
+    document.querySelector('[data-app-version]').textContent === self.APP_VERSION).catch(() => false);
+  console.log('    page switched to the new version by itself: ' + (selfReloaded ? 'yes' : 'no (old app has no auto-reload)'));
   await pg.goto(base); // next app open
   const keys = await pg.evaluate(() => caches.keys());
   check(keys.includes(NEW) && !keys.includes(OLD), 'updated to ' + NEW + ', old cache removed ' + JSON.stringify(keys));

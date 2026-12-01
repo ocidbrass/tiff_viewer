@@ -11,7 +11,7 @@ const variants = [
   // name, size, corner radius (of 512), artwork scale, transparent corners
   ['icon-192.png', 192, 112, 1, true],
   ['icon-512.png', 512, 112, 1, true],
-  ['icon-maskable-512.png', 512, 0, 0.8, false], // Android crops to its own shape
+  ['icon-maskable-512.png', 512, 0, 0.74, false], // Android crops to its own shape
   ['apple-touch-icon.png', 180, 0, 0.92, false], // iOS rounds corners itself
   ['favicon-32.png', 32, 112, 1, true],
 ];

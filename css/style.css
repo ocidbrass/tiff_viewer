@@ -196,6 +196,7 @@ button { font: inherit; color: inherit; }
 .empty .hint { margin: 14px 0 0; font-size: 13px; }
 .empty .legal { margin: 24px 0 0; font-size: 12px; }
 .legal a, .sheet-foot a { color: var(--text-2); }
+.app-version { display: inline-block; margin-top: 6px; color: var(--text-2); opacity: .8; font-variant-numeric: tabular-nums; }
 
 /* ---------- loading / progress ---------- */
 .loading {
